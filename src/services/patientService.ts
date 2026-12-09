@@ -6,6 +6,7 @@ import { supabase } from '../lib/supabase';
 import type { ClinicalValues, Diagnosis } from '../domain/clinicalSchema';
 import type { AgendaVisit } from '../domain/agenda';
 import type { Priority } from '../domain/stratification';
+import { ACTIVE_ELIGIBILITY_VERSION } from '../domain/stratificationModel';
 import type { InclusionRecord, Modality, PatientStatus, StatusReason, VisitStatus, VisitType } from '../domain/study';
 
 export type Patient = {
@@ -45,6 +46,10 @@ export type Schedule = {
 };
 
 type Result<T> = { data: T; error: string | null };
+
+/** Columnas de la migración pendiente 20261209121000 (criterios ampliados): solo se leen/escriben con ELIG-v2-transition activa. */
+const EXTENDED_ELIGIBILITY_COLUMNS = ',inc_pediatric_transition,minor_consent_documented,eligibility_criteria_version';
+const extendedEligibility = () => ACTIVE_ELIGIBILITY_VERSION === 'ELIG-v2-transition';
 
 const PATIENT_COLUMNS = 'id,center_id,study_code,center_seq,age_at_inclusion,sex,diagnosis,status,status_reason,inclusion_date,created_at';
 
@@ -106,7 +111,7 @@ export async function getInclusion(patientId: string): Promise<Result<InclusionR
   if (!supabase) return notConfigured(null);
   const { data, error } = await supabase
     .from('coag_inclusions')
-    .select('inc_age_18,inc_diagnosis,inc_written_consent,inc_no_limiting_condition,inc_hospital_pharmacy_followup,exc_unable_without_support,exc_unable_visits,exc_interfering_trial,questionnaire_support,consent_date,consent_version,verified_in_clinical_record')
+    .select(`inc_age_18,inc_diagnosis,inc_written_consent,inc_no_limiting_condition,inc_hospital_pharmacy_followup,exc_unable_without_support,exc_unable_visits,exc_interfering_trial,questionnaire_support,consent_date,consent_version,verified_in_clinical_record${extendedEligibility() ? EXTENDED_ELIGIBILITY_COLUMNS : ''}`)
     .eq('patient_id', patientId)
     .maybeSingle();
   return { data: (data as InclusionRecord | null) ?? null, error: error?.message ?? null };
@@ -114,9 +119,13 @@ export async function getInclusion(patientId: string): Promise<Result<InclusionR
 
 export async function saveInclusion(patientId: string, record: InclusionRecord): Promise<Result<null>> {
   if (!supabase) return notConfigured(null);
+  // Con los criterios vigentes (v1) nunca se envían las columnas ampliadas: la BD actual no las tiene y la elegibilidad no cambia.
+  const { inc_pediatric_transition, minor_consent_documented, eligibility_criteria_version, ...base } = record;
+  const payload = extendedEligibility() ? { ...base, inc_pediatric_transition, minor_consent_documented } : base;
+  void eligibility_criteria_version; // lo fija la BD (trazabilidad), no el cliente
   const { error, count } = await supabase
     .from('coag_inclusions')
-    .update(record, { count: 'exact' })
+    .update(payload, { count: 'exact' })
     .eq('patient_id', patientId);
   if (!error && count === 0) return { data: null, error: 'No se guardó la evaluación: no tiene permiso sobre este paciente.' };
   return { data: null, error: error?.message ?? null };
@@ -159,6 +168,21 @@ export async function getSchedule(patientId: string): Promise<Result<Schedule | 
   if (!supabase) return notConfigured(null);
   const { data, error } = await supabase.from('coag_patient_schedule').select('*').eq('patient_id', patientId).maybeSingle();
   return { data: (data as Schedule | null) ?? null, error: error?.message ?? null };
+}
+
+/**
+ * ¿Existen en la BD las columnas de las variables clínicas añadidas el 09/12/2026 (migración pendiente
+ * 20261209120000_coag_clinical_vwd_variables)? Se sondea una vez; sin ellas el formulario sigue funcionando y no las ofrece.
+ */
+let pendingClinicalColumns: boolean | null = null;
+export async function clinicalPendingColumnsAvailable(): Promise<boolean> {
+  if (!supabase) return false;
+  if (pendingClinicalColumns !== null) return pendingClinicalColumns;
+  const { error } = await supabase.from('coag_clinical_assessments').select('mucocutaneous_bleeding,anemia_iron_deficiency').limit(1);
+  const missing = !!error && (error.code === '42703' || error.code === 'PGRST204' || /does not exist|Could not find the/i.test(error.message));
+  if (error && !missing) return false; // error de permisos o red: no se asume que existan
+  pendingClinicalColumns = !missing;
+  return pendingClinicalColumns;
 }
 
 export async function getClinicalAssessment(visitId: string): Promise<Result<ClinicalValues | null>> {

@@ -107,10 +107,10 @@ const results = []; const ok = (cond, msg) => { results.push(`${cond ? 'OK ' : '
   await page.getByText('Actuación registrada como realizada.').waitFor();
   ok(db.coag_interventions.length === 1 && db.coag_interventions[0].status === 'performed' && db.coag_interventions[0].performed_date === '2026-01-15', 'registro real: realizada con la fecha de la visita');
   const edu = page.locator('li[data-code="EDU-08"]');
-  ok(await edu.getByRole('button', { name: 'Prever' }).isDisabled(), 'prever exige fecha prevista');
+  ok(await edu.getByRole('button', { name: 'Planificar' }).isDisabled(), 'planificar exige fecha prevista');
   ok((await edu.getByLabel('Fecha de realización de EDU-08').getAttribute('max')) !== null, 'fecha de realización con máximo = hoy (no futura)');
   await edu.getByLabel('Fecha prevista de EDU-08').fill('2026-03-01');
-  await edu.getByRole('button', { name: 'Prever' }).click();
+  await edu.getByRole('button', { name: 'Planificar' }).click();
   await page.getByText('Actuación registrada como prevista para el 01/03/2026.').waitFor();
   ok(db.coag_interventions[1].status === 'planned' && db.coag_interventions[1].performed_date === null && db.coag_interventions[1].planned_date === '2026-03-01', 'prevista con fecha prevista y sin fecha de realización');
   ok(await edu.getByText(/Pendiente \(fecha prevista superada\)|Pendiente/).first().isVisible(), 'la prevista aparece como pendiente, no como realizada');
@@ -142,13 +142,13 @@ const results = []; const ok = (cond, msg) => { results.push(`${cond ? 'OK ' : '
   ok(await eduV0.getByRole('button', { name: 'Marcar como realizada' }).count() === 0 && await eduV0.getByRole('button', { name: 'Anular registro' }).count() === 0,
     'visita 1: no se puede volver a realizar ni anular (sin duplicación)');
 
-  // BD sin la migración: la página sigue cargando y avisa; «Prever» funciona como antes (sin fecha prevista).
+  // BD sin la migración: la página sigue cargando y avisa; «Planificar» funciona como antes (sin fecha prevista).
   legacyInterventions = true;
   await page.reload();
   await page.getByText('Planificación de actuaciones no disponible todavía').waitFor({ timeout: 15000 });
   ok(await page.locator('li[data-code="SFT-01"]').isVisible() && await page.getByRole('heading', { name: 'Actuaciones pendientes de visitas anteriores' }).count() === 0,
     'sin migración: la página carga, avisa y oculta el seguimiento entre visitas');
-  ok(await page.locator('li[data-code="COO-01"]').getByRole('button', { name: 'Prever' }).isEnabled(), 'sin migración: «Prever» sigue disponible como antes');
+  ok(await page.locator('li[data-code="COO-01"]').getByRole('button', { name: 'Planificar' }).isEnabled(), 'sin migración: «Planificar» sigue disponible como antes');
   legacyInterventions = false;
 
   // ── Evolución farmacéutica ──
@@ -187,7 +187,7 @@ const results = []; const ok = (cond, msg) => { results.push(`${cond ? 'OK ' : '
   await page.goto(`${base}/visits/v0/questionnaires/VERITAS_PRO`);
   await page.getByRole('heading', { name: 'VERITAS-Pro' }).waitFor();
   for (let i = 1; i <= 24; i++) await page.locator(`input[type=radio][name="item-q${i}"]`).first().check();
-  ok(await page.getByText(/VERITAS-Pro total \(24-120; menor = mayor adherencia\): 68/).isVisible(), 'VERITAS-Pro: vista previa del total con la clave (todo «Siempre» = 68)');
+  ok(await page.getByText(/VERITAS-Pro total: 68\. Rango: 24–120 puntos\. Una mayor puntuación indica una menor adherencia al tratamiento/).isVisible(), 'VERITAS-Pro: vista previa del total con la clave (todo «Siempre» = 68)');
 
   // ── EVASAF: comentarios ──
   await page.goto(`${base}/visits/v0/questionnaires/EVASAF`);

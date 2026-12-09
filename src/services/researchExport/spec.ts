@@ -29,6 +29,10 @@ export type ColumnSpec = {
   /** Regla de cálculo de las variables derivadas. */
   rule?: string;
   notes?: string;
+  /** A qué diagnósticos corresponde la variable (vacío = a todos). Fuera de ellos, «No aplicable» (no es dato ausente). */
+  applicability?: string;
+  /** Estado de la variable en la versión vigente del diccionario: vigente, retirada del formulario (conservada), pendiente de migración… */
+  variableStatus?: string;
 };
 
 export type Dataset = {

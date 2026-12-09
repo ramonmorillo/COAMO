@@ -40,13 +40,40 @@ export type InstrumentLibraryEntry = {
   restrictions: string;
   /** Se ofrece versión imprimible generada desde el texto implementado (solo personal autenticado del estudio). */
   printable: boolean;
+  /**
+   * Documento oficial (PDF) del instrumento aportado por el titular de derechos, servido tal cual (sin modificar
+   * ni reconstruir). `available` solo pasa a true cuando el archivo existe en `public/` y está autorizado su uso.
+   */
+  officialPaper?: OfficialPaperDocument;
 };
+
+export type OfficialPaperDocument = {
+  /** Ruta relativa a `public/` del archivo oficial esperado. */
+  file: string;
+  available: boolean;
+  /** Qué falta para activarlo. */
+  pendingNote: string;
+};
+
+/** EQ-5D-3L (papel): hoy NO hay documento autorizado en el repositorio; se deja preparada la infraestructura. */
+export const EQ5D3L_OFFICIAL_PAPER: OfficialPaperDocument = {
+  file: 'documents/eq-5d-3l-paper-official.pdf',
+  available: false,
+  pendingNote: 'Documento oficial EQ-5D-3L (versión en papel, español) pendiente de incorporar: requiere la licencia/registro EuroQol y la autorización de uso. Al disponer del archivo, colóquelo en public/documents/ y marque available:true.',
+};
+
+/** URL pública del documento oficial, o null si no está disponible (respeta COAMO_BASE_PATH). */
+export function officialPaperUrl(doc: OfficialPaperDocument | undefined, baseUrl: string = import.meta.env.BASE_URL ?? '/'): string | null {
+  if (!doc || !doc.available) return null;
+  return `${baseUrl.replace(/\/?$/, '/')}${doc.file}`;
+}
 
 export const INSTRUMENT_LIBRARY: InstrumentLibraryEntry[] = [
   { code: 'IEXPAC', moments: 'V0 (antes de aplicar el modelo CMO) y VF', status: 'ceim_approved',
     restrictions: 'El documento no indica titular de derechos ni condiciones de uso: confirmar con el IP.', printable: true },
   { code: 'EQ5D3L', moments: 'V0 y VF', status: 'ceim_approved',
-    restrictions: '© EuroQol Research Foundation. Requiere registro/licencia EuroQol y usar las versiones oficiales (en papel y electrónica): no se genera versión imprimible propia.', printable: false },
+    restrictions: '© EuroQol Research Foundation. Requiere registro/licencia EuroQol y usar las versiones oficiales (en papel y electrónica): no se genera versión imprimible propia.', printable: false,
+    officialPaper: EQ5D3L_OFFICIAL_PAPER },
   { code: 'EVASAF', moments: 'V0 y VF', status: 'ceim_approved',
     restrictions: 'Encuesta publicada (Farm Hosp 2015). Sin restricciones indicadas en el documento aportado. Versión vigente: documento de 31/10/2026 (con «Comentarios»).', printable: true },
   { code: 'VERITAS_PRN', moments: 'V0 y VF, en pacientes con tratamiento a demanda (orientativo; no se impone)', status: 'investigators_decision',

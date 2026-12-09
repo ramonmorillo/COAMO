@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 
 import { PageHeader } from '../components/ui/PageHeader';
-import { APPROVAL_STATUS_LABEL, INSTRUMENT_LIBRARY, STUDY_DOCUMENTS } from '../constants/documents';
+import { APPROVAL_STATUS_LABEL, INSTRUMENT_LIBRARY, STUDY_DOCUMENTS, officialPaperUrl } from '../constants/documents';
 import { INSTRUMENTS } from '../domain/questionnaires/instruments';
 import {
   PENDING_LABEL, PROJECT_IDENTITY, PROJECT_INSTITUTIONAL_REFERENCE, getEthicsApprovalDateLabel,
@@ -102,7 +102,12 @@ export function ProjectPage() {
                       <br />
                       {e.printable
                         ? <Link to={`/documents/questionnaires/${e.code}/print`}>Versión imprimible (PDF)</Link>
-                        : <span className="cell-muted">Sin versión imprimible propia.</span>}
+                        : (() => {
+                          const url = officialPaperUrl(e.officialPaper);
+                          return url
+                            ? <a href={url} download>Descargar documento oficial (PDF)</a>
+                            : <span className="cell-muted">Sin versión imprimible propia.{e.officialPaper ? ` ${e.officialPaper.pendingNote}` : ''}</span>;
+                        })()}
                     </td>
                   </tr>
                 );

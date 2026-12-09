@@ -139,6 +139,11 @@ function VisitInterventions({ visitId }: { visitId: string }) {
             el modelo acumula; faltan las específicas de Prioridad 1.
           </Notice>
         ) : null}
+        <p className="help-text" id="int-plan-help">
+          <strong>Registrar como realizada</strong>: la actuación ya se ha hecho (fecha de realización, no futura). <strong>Planificar</strong> (antes «Prever»): deja la
+          actuación <em>prevista</em> para la fecha indicada; no cuenta como realizada, queda como pendiente en esta visita y en las siguientes, y podrá documentar
+          su realización cuando se haga. No modifica la prioridad CMO ni otros datos.
+        </p>
         <p className="help-text">
           Catálogo: Tablas 5 (Prioridad 3), 6 (Prioridad 2) y 7 (Prioridad 1) del modelo CMO de coagulopatías (SEFH v2.0), acumulativas. Que una actuación aparezca
           recomendada <strong>no</strong> significa que se haya realizado: solo cuenta lo que registre como «realizada», con su fecha.
@@ -275,7 +280,8 @@ function RegisterControls({ label, dates, disabled, busy, onRegister }: {
             <input type="date" value={planned} min={dates.visitDate} onChange={(e) => setPlanned(e.target.value)} aria-label={`Fecha prevista de ${label}`} disabled={disabled || busy} />
           </label>
         ) : null}
-        <button type="button" className="button-secondary" disabled={disabled || busy || (dates.planning && !planned)} onClick={() => submit('planned')}>Prever</button>
+        <button type="button" className="button-secondary" disabled={disabled || busy || (dates.planning && !planned)} onClick={() => submit('planned')}
+          aria-describedby="int-plan-help" title="Deja la actuación como prevista para la fecha indicada. No cuenta como realizada hasta que la documente.">Planificar</button>
       </div>
       {error ? <Notice tone="danger">{error}</Notice> : null}
     </div>

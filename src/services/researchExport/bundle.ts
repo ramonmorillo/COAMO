@@ -170,7 +170,9 @@ function dictionaryRows(serialized: Serialized[]): Array<Record<string, unknown>
       visita: col.visit ?? null,
       origen: col.source,
       regla_calculo: col.rule ?? null,
-      valores_perdidos: 'Celda vacía = no registrado',
+      aplicabilidad: col.applicability ?? 'Todos los diagnósticos',
+      estado_variable: col.variableStatus ?? 'vigente',
+      valores_perdidos: 'Celda vacía = no registrado o no aplicable (ver aplicabilidad y datos_clinicos_variables_no_aplicables)',
       formato_spss: formats[i].input,
       observaciones: col.notes ?? null,
     })),
@@ -178,7 +180,7 @@ function dictionaryRows(serialized: Serialized[]): Array<Record<string, unknown>
 }
 
 const DICTIONARY_COLUMNS: ColumnSpec[] = [
-  'conjunto', 'fichero', 'variable', 'etiqueta', 'definicion', 'tipo', 'unidad', 'valores_admitidos', 'instrumento', 'visita', 'origen', 'regla_calculo', 'valores_perdidos', 'formato_spss', 'observaciones',
+  'conjunto', 'fichero', 'variable', 'etiqueta', 'definicion', 'tipo', 'unidad', 'valores_admitidos', 'instrumento', 'visita', 'origen', 'regla_calculo', 'aplicabilidad', 'estado_variable', 'valores_perdidos', 'formato_spss', 'observaciones',
 ].map((name) => ({ name, label: name, type: 'string' as const, source: 'diccionario' }));
 
 /**
@@ -286,7 +288,11 @@ export async function buildExportBundle(raw: RawData, results: TableResult<unkno
   const now = options.now ?? new Date();
   const warnings: string[] = [];
   for (const r of results) {
-    if (r.usedFallback) warnings.push(`${r.table}: la base de datos aún no tiene las columnas de la migración pendiente (fecha prevista y vínculo entre visitas de las actuaciones); se exportan vacías.`);
+    if (r.usedFallback) {
+      warnings.push(r.table === 'coag_clinical_assessments'
+        ? `${r.table}: la base de datos aún no tiene las columnas de la migración pendiente 20261209120000 (sangrados mucocutáneos y anemia/ferropenia de EVW); se exportan vacías.`
+        : `${r.table}: la base de datos aún no tiene las columnas de la migración pendiente (fecha prevista y vínculo entre visitas de las actuaciones); se exportan vacías.`);
+    }
   }
   const { datasets, issues } = buildDatasets(raw, localIsoDate(now));
 

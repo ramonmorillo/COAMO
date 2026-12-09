@@ -51,7 +51,7 @@ describe('EVASAF: suma descriptiva 10-50, solo completa, sin imputación', () =>
 describe('VERITAS-PRN y VERITAS-Pro: 24-120, mayor puntuación = MENOR adherencia', () => {
   it('textos de dirección en el catálogo', () => {
     for (const code of ['VERITAS_PRN', 'VERITAS_PRO'] as const) {
-      expect(INSTRUMENTS[code].directionNote).toMatch(/^Menor puntuación = mayor adherencia/);
+      expect(INSTRUMENTS[code].directionNote).toMatch(/^Rango: 24–120 puntos\. Una mayor puntuación indica una menor adherencia al tratamiento\./);
       expect(INSTRUMENTS[code].scoringSummary).toMatch(/de 24 \(máxima adherencia\) a 120 \(mínima\)/);
     }
   });

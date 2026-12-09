@@ -2,6 +2,7 @@
 // (migración 20261007170100 del historial canónico): aquí solo sirven para guiar y explicar.
 
 import type { Diagnosis } from './clinicalSchema';
+import { ACTIVE_ELIGIBILITY_VERSION, ELIGIBILITY_VERSIONS } from './stratificationModel';
 
 export type PatientStatus = 'screening' | 'included' | 'not_included' | 'withdrawn' | 'lost_to_followup' | 'completed';
 export type StatusReason = 'not_eligible' | 'declined' | 'consent_withdrawn' | 'investigator_decision' | 'transfer_other_center' | 'other';
@@ -95,9 +96,19 @@ export type InclusionRecord = {
   consent_date: string | null;
   consent_version: string | null;
   verified_in_clinical_record: boolean | null;
+  /**
+   * Solo con los criterios ELIG-v2-transition (preparados, NO activos): transición asistencial pediátrico-adulto documentada.
+   * ÚNICA fuente de la transición: la pregunta «transition» de la estratificación se propone desde aquí (no se registra dos veces).
+   * `null`/ausente = información de transición no registrada (evaluación pendiente).
+   */
+  inc_pediatric_transition?: boolean | null;
+  /** Consentimiento específico para menores documentado. Distinto del consentimiento de adultos, que NO es aplicable a menores. */
+  minor_consent_documented?: boolean | null;
+  /** Versión de los criterios con que se evaluó la elegibilidad (trazabilidad; no se modifica retroactivamente). */
+  eligibility_criteria_version?: string | null;
 };
 
-export const INCLUSION_CRITERIA: Array<{ key: keyof InclusionRecord; label: string }> = [
+export const INCLUSION_CRITERIA: Array<{ key: 'inc_age_18' | 'inc_diagnosis' | 'inc_written_consent' | 'inc_no_limiting_condition' | 'inc_hospital_pharmacy_followup'; label: string }> = [
   { key: 'inc_age_18', label: 'Edad ≥ 18 años' },
   { key: 'inc_diagnosis', label: 'Diagnóstico de hemofilia A, hemofilia B o enfermedad de von Willebrand' },
   { key: 'inc_written_consent', label: 'Otorga su consentimiento informado de participación por escrito' },
@@ -105,15 +116,40 @@ export const INCLUSION_CRITERIA: Array<{ key: keyof InclusionRecord; label: stri
   { key: 'inc_hospital_pharmacy_followup', label: 'En seguimiento en consulta externa de farmacia hospitalaria con medicamentos de uso hospitalario para esta patología' },
 ];
 
-export const EXCLUSION_CRITERIA: Array<{ key: keyof InclusionRecord; label: string }> = [
+export const EXCLUSION_CRITERIA: Array<{ key: 'exc_unable_without_support' | 'exc_unable_visits' | 'exc_interfering_trial'; label: string }> = [
   { key: 'exc_unable_without_support', label: 'Discapacidad o estado que le impide rellenar los cuestionarios por sí mismo y no dispone de apoyo suficiente para hacerlo' },
   { key: 'exc_unable_visits', label: 'No es capaz de completar las visitas del estudio a juicio del investigador' },
   { key: 'exc_interfering_trial', label: 'Participa en un ensayo clínico o estudio intervencionista que puede interferir con las variables del estudio, a juicio del investigador' },
 ];
 
-export function inclusionGaps(record: InclusionRecord, patient: { age_at_inclusion: number | null; sex: string | null }): string[] {
+/**
+ * Criterio de edad (separado del resto de criterios: cumplirlo NO implica cumplir los demás ni el consentimiento).
+ *  · ELIG-v1-adult18 (vigente): edad ≥ 18.
+ *  · ELIG-v2-transition (preparado): edad ≥ 18, o < 18 con transición pediátrico-adulto documentada.
+ */
+export type AgeCriterion = 'meets_age' | 'meets_extended' | 'not_met' | 'pending' | 'age_missing';
+export function ageCriterion(age: number | null | undefined, transition: boolean | null | undefined, version: string = ACTIVE_ELIGIBILITY_VERSION): AgeCriterion {
+  if (age === null || age === undefined) return 'age_missing';
+  if (age >= 18) return 'meets_age';
+  if (version !== 'ELIG-v2-transition') return 'not_met';
+  if (transition === true) return 'meets_extended';
+  if (transition === false) return 'not_met';
+  return 'pending';
+}
+
+export const eligibilityVersionLabel = (version: string = ACTIVE_ELIGIBILITY_VERSION): string => ELIGIBILITY_VERSIONS[version]?.description ?? version;
+
+export function inclusionGaps(
+  record: InclusionRecord,
+  patient: { age_at_inclusion: number | null; sex: string | null },
+  version: string = ACTIVE_ELIGIBILITY_VERSION,
+): string[] {
   const gaps: string[] = [];
+  const extended = version === 'ELIG-v2-transition';
+  const age = ageCriterion(patient.age_at_inclusion, record.inc_pediatric_transition, version);
   for (const criterion of INCLUSION_CRITERIA) {
+    // En los criterios ampliados, «Edad ≥ 18» solo se exige a adultos; para menores rige la transición documentada (más abajo).
+    if (extended && criterion.key === 'inc_age_18' && patient.age_at_inclusion !== null && patient.age_at_inclusion < 18) continue;
     if (record[criterion.key] !== true) gaps.push(`Criterio de inclusión no confirmado: ${criterion.label}.`);
   }
   for (const criterion of EXCLUSION_CRITERIA) {
@@ -121,8 +157,14 @@ export function inclusionGaps(record: InclusionRecord, patient: { age_at_inclusi
     else if (record[criterion.key] !== false) gaps.push(`Criterio de exclusión sin evaluar: ${criterion.label}.`);
   }
   if (!record.consent_date) gaps.push('Falta la fecha del consentimiento escrito.');
-  if (patient.age_at_inclusion == null) gaps.push('Falta la edad del paciente.');
-  else if (patient.age_at_inclusion < 18) gaps.push('El paciente es menor de 18 años.');
+  if (age === 'age_missing') gaps.push('Falta la edad del paciente.');
+  else if (age === 'not_met') {
+    gaps.push(extended ? 'Menor de 18 años sin transición asistencial pediátrico-adulto: no cumple el criterio de edad ampliado.' : 'El paciente es menor de 18 años.');
+  } else if (age === 'pending') {
+    gaps.push('Menor de 18 años: falta registrar si está en transición asistencial pediátrico-adulto (evaluación pendiente).');
+  } else if (age === 'meets_extended' && record.minor_consent_documented !== true) {
+    gaps.push('Menor de 18 años: falta documentar el consentimiento específico para menores (el consentimiento de adultos no es aplicable).');
+  }
   if (!patient.sex) gaps.push('Falta el sexo del paciente.');
   return gaps;
 }

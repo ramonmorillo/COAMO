@@ -132,3 +132,18 @@ terapia avanzada, datos ausentes, menores, calidad de vida, aislamiento por cent
 
 Reversión (solo sin datos reales): `drop table public.coag_stratifications;` y las funciones `coag_private.strat_spec`,
 `strat_priority`, `stratification_result` y `enforce_stratification`.
+
+## Versionado del modelo y fuente única de configuración (09/12/2026)
+
+- **Fuente única:** `src/domain/stratificationModel.ts` (`STRATIFICATION_MODELS`, `ACTIVE_STRATIFICATION_MODEL`). Cortes, variables
+  que puntúan y reglas por versión salen de ahí; la interfaz, el cálculo, el diccionario y las pruebas no duplican umbrales.
+  Espejo SQL: migración pendiente `20261209122000_coag_strat_model_versions.sql`.
+- **v2.0 (ACTIVA):** modelo SEFH v2.0, máx. 59, cortes 28/20, sin cambios.
+- **v2.1 (PREPARADA, pendiente de aprobación metodológica, NO activa):** v2.0 sin `low_qol` (máx. 58). Cortes 28/20 **sin modificar**
+  (no hay valores alternativos documentados; no se inventan). Menor de 18 años: solo se estratifica con transición asistencial
+  documentada (edad = 0 puntos, peso ya definido en el modelo; transición = +4); sin transición o sin responderla → modelo pediátrico.
+- **Históricos:** cada estratificación conserva su `model_version`; una corrección no la recalcula con otra versión (probado en BD).
+- **Rangos por nivel (v2.0 / v2.1):** P3 0–19 · P2 20–27 · P1 28–59 / 28–58. Efecto de retirar `low_qol`: solo cambian de nivel
+  los pacientes con calidad de vida = «Sí» y una puntuación v2.0 exactamente igual a 28 (P1→P2) o 20 (P2→P3).
+- **Decisión pendiente:** si debe revisarse el rango del nivel 3 (o los cortes) tras retirar la variable. Requiere datos de
+  validación que no constan en la documentación aportada.
