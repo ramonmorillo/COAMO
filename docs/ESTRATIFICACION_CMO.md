@@ -138,8 +138,8 @@ Reversión (solo sin datos reales): `drop table public.coag_stratifications;` y 
 - **Fuente única:** `src/domain/stratificationModel.ts` (`STRATIFICATION_MODELS`, `ACTIVE_STRATIFICATION_MODEL`). Cortes, variables
   que puntúan y reglas por versión salen de ahí; la interfaz, el cálculo, el diccionario y las pruebas no duplican umbrales.
   Espejo SQL: migración pendiente `20261209122000_coag_strat_model_versions.sql`.
-- **v2.0 (ACTIVA):** modelo SEFH v2.0, máx. 59, cortes 28/20, sin cambios.
-- **v2.1 (PREPARADA, pendiente de aprobación metodológica, NO activa):** v2.0 sin `low_qol` (máx. 58). Cortes 28/20 **sin modificar**
+- **v2.0 (histórica):** modelo SEFH v2.0, máx. 59, cortes 28/20, sin cambios; las estratificaciones previas la conservan.
+- **v2.1 (ACTIVA desde 09/12/2026 por decisión del IP; en BD mediante `db/pending/activation/`):** v2.0 sin `low_qol` (máx. 58). Cortes 28/20 **sin modificar**
   (no hay valores alternativos documentados; no se inventan). Menor de 18 años: solo se estratifica con transición asistencial
   documentada (edad = 0 puntos, peso ya definido en el modelo; transición = +4); sin transición o sin responderla → modelo pediátrico.
 - **Históricos:** cada estratificación conserva su `model_version`; una corrección no la recalcula con otra versión (probado en BD).

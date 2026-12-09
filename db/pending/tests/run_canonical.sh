@@ -26,7 +26,7 @@ for m in "$PENDING"/2*.sql; do case "$m" in *.down.sql) continue;; esac; echo "�
 # pendientes no rompen nada con las funciones canónicas sustituidas).
 for t in "$DERMAPEX_DIR"/db-tests/[1-9]*.sql; do echo "→ regresión canónica $(basename "$t")"; "${PSQL[@]}" -f "$t" 2>&1 | tail -3; done
 # Pruebas propias de las migraciones pendientes (cada una revierte sus cambios: begin … rollback).
-for t in "$HERE"/canonical/*.sql; do [ -e "$t" ] || continue; echo "→ propia $(basename "$t")"; "${PSQL[@]}" -f "$t" 2>&1 | grep -E "FALLO|ERROR|OK" | tail -80; done
+for t in "$HERE"/canonical/[1-8]*.sql; do [ -e "$t" ] || continue; echo "→ propia $(basename "$t")"; "${PSQL[@]}" -f "$t" 2>&1 | grep -E "FALLO|ERROR|OK" | tail -80; done
 # Reversibilidad: se aplican los .down en orden inverso (las 3 migraciones nuevas), se comprueba el estado y se reaplican (idempotencia).
 echo "→ reversión (down) de las 3 migraciones de 20261209"
 for m in $(ls "$PENDING"/20261209*.down.sql | sort -r); do "${PSQL[@]}" -f "$m" >/dev/null; done
@@ -34,4 +34,10 @@ RES=$("${PSQL[@]}" -At -c "select case when not exists (select 1 from informatio
 echo "$RES"; case "$RES" in OK*) ;; *) echo "FALLO en la reversión"; exit 1;; esac
 for m in $(ls "$PENDING"/20261209*.sql | grep -v '\.down\.sql' | sort); do "${PSQL[@]}" -f "$m" >/dev/null; done
 echo "OK  up de nuevo tras el down (reaplicable)"
+# Activación (decisión del IP): se aplica, se prueba y se revierte; el esquema vuelve al estado «preparado, no activo».
+ACT="$PENDING/activation"
+echo "→ activación"; "${PSQL[@]}" -f "$ACT/20261209123000_coag_activate_extended_eligibility_and_cmo_v21.sql" >/dev/null
+"${PSQL[@]}" -f "$HERE/canonical/90_activation.sql" 2>&1 | grep -aE "FALLO|ERROR|OK" | cut -c1-200
+"${PSQL[@]}" -f "$ACT/20261209123000_coag_activate_extended_eligibility_and_cmo_v21.down.sql" >/dev/null
+"${PSQL[@]}" -At -c "select case when not coag_private.eligibility_extended_enabled() and coag_private.strat_model_active() = 'CMO-COAG-SEFH-v2.0' then 'OK  activación revertida' else 'FALLO reversión activación' end"
 echo "→ FIN"

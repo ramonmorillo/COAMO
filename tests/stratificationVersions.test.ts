@@ -11,11 +11,11 @@ const V1 = 'CMO-COAG-SEFH-v2.1';
 const DX = ['HA', 'HB', 'EVW'] as const;
 
 describe('registro de versiones: fuente única de umbrales y pesos', () => {
-  it('la versión activa es la v2.0; la v2.1 está preparada pero NO activa', () => {
-    expect(ACTIVE_STRATIFICATION_MODEL).toBe(V0);
-    expect(STRATIFICATION_MODEL_VERSION).toBe(V0);
-    expect(STRATIFICATION_MODELS[V0].status).toBe('active');
-    expect(STRATIFICATION_MODELS[V1].status).toBe('prepared_pending_approval');
+  it('la versión activa es la v2.1 (decisión del IP 09/12/2026); la v2.0 queda como histórica', () => {
+    expect(ACTIVE_STRATIFICATION_MODEL).toBe(V1);
+    expect(STRATIFICATION_MODEL_VERSION).toBe(V1);
+    expect(STRATIFICATION_MODELS[V0].status).toBe('superseded');
+    expect(STRATIFICATION_MODELS[V1].status).toBe('active');
     expect(() => modelDef('inexistente')).toThrow();
   });
 
@@ -171,10 +171,10 @@ describe('transición pediátrica y no doble contabilización', () => {
 });
 
 describe('conservación de las estratificaciones históricas', () => {
-  it('computeStratification sin versión == versión activa (v2.0): los registros históricos no se recalculan con otra versión', () => {
+  it('computeStratification sin versión == versión activa (v2.1); la v2.0 explícita sigue disponible para los registros históricos', () => {
     for (const s of [1, 15, 20, 27, 28, 45, 59]) {
-      const a = answersForScore('EVW', Math.min(s, 58), V0);
-      expect(computeStratification('EVW', a)).toEqual(computeStratification('EVW', a, V0));
+      const a = answersForScore('EVW', Math.min(s, 58), V1);
+      expect(computeStratification('EVW', a)).toEqual(computeStratification('EVW', a, V1));
     }
   });
 });

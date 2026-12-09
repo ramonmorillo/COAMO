@@ -12,17 +12,17 @@ No contiene declaración genérica de éxito: cada punto indica su estado y la p
 |---|---|
 | Sin operaciones destructivas sobre datos clínicos reales | Ninguna conexión a Supabase real. Las variables retiradas **no se borran** de la BD. |
 | Sin datos reales de pacientes en pruebas | Pruebas con datos sintéticos (Vitest), PostgreSQL 16 efímero local y API simulada en memoria (E2E). |
-| Sin migraciones desplegadas en producción | Las 3 migraciones nuevas están en `db/pending/`, **sin aplicar**, con `.down.sql`. |
+| Sin migraciones desplegadas en producción | Las 3 migraciones nuevas + la de activación están en `db/pending/`, **sin aplicar**, con `.down.sql`. |
 | Sin servicios externos / APIs de pago | Ninguno añadido. |
 | Sin pesos ni cortes inventados | Cortes 28/20 y pesos de v2.0 intactos; v2.1 solo **retira** `low_qol`. |
 | Sin cuestionario protegido reconstruido | EQ-5D-3L: solo infraestructura; el PDF oficial no está en el repositorio. |
-| No activar en producción | Elegibilidad ampliada: bandera `off`. Modelo v2.1: no activo. |
+| Activación | **Actualización 09/12/2026 (decisión del IP):** criterios ampliados (`ELIG-v2-transition`) y modelo `CMO-COAG-SEFH-v2.1` ACTIVADOS en el código; en BD la activación es una migración separada (`db/pending/activation/20261209123000_…`), también sin aplicar. La gestión ante el CEIm corre a cargo del IP. |
 
 ## 2. Matriz de trazabilidad (requisito → implementación → prueba → estado)
 
 | Sec. | Requisito | Implementación (archivos) | Prueba ejecutada | Estado |
 |---|---|---|---|---|
-| 3 | Elegibilidad «≥18 o transición documentada», estados ≥18 / <18+transición / <18 sin transición / <18 pendiente | `src/domain/study.ts` (`inclusionGaps`, `ageCriterion`), `stratificationModel.ts` (`ELIGIBILITY_VERSIONS`), `PatientDetailPage.tsx`, migración `20261209121000` | `tests/study.test.ts`; SQL `10_eligibility_transition.sql` (bandera off y on) | **IMPLEMENTADO, PENDIENTE DE VALIDACIÓN** (no activa; requiere enmienda CEIm) |
+| 3 | Elegibilidad «≥18 o transición documentada», estados ≥18 / <18+transición / <18 sin transición / <18 pendiente | `src/domain/study.ts` (`inclusionGaps`, `ageCriterion`), `stratificationModel.ts` (`ELIGIBILITY_VERSIONS`), `PatientDetailPage.tsx`, migración `20261209121000` | `tests/study.test.ts`; SQL `10_eligibility_transition.sql` (bandera off y on) | **IMPLEMENTADO Y ACTIVADO en código por decisión del IP** (CEIm: gestión del IP; en BD requiere aplicar migraciones + activación) |
 | 3 | Sin doble registro de la transición (elegibilidad → estratificación) | `suggestFromClinical(…, eligibility)` propone `transition` desde `inc_pediatric_transition` | `tests/stratificationVersions.test.ts` | IMPLEMENTADO Y VALIDADO (con v2 activa; hoy inactiva) |
 | 3 | Elegibilidad separada del consentimiento; el de adultos no se asume para menores | `minor_consent_documented` exigido en la rama de menores | SQL: «<18 con transición pero SIN consentimiento de menores: no elegible» | IMPLEMENTADO, PENDIENTE DE VALIDACIÓN (HIP/CI de menores no aportado) |
 | 3 | Versión de criterios y no reevaluar retrospectivamente | `eligibility_criteria_version` fijada por BD; trigger que bloquea cambios tras el cribado | SQL: «incluido con v1 conserva v1», «no se reevalúa retrospectivamente» | IMPLEMENTADO Y VALIDADO (en PostgreSQL local) |
@@ -32,8 +32,8 @@ No contiene declaración genérica de éxito: cada punto indica su estado y la p
 | 4 | Estados «No» / «No registrado» / «No aplicable» | `fieldState`, `formatClinicalValue` | `tests/clinicalSchema.test.ts` | IMPLEMENTADO Y VALIDADO |
 | 4 | Dependencias de las variables retiradas (régimen → VERITAS) | `questionnaireService.getTreatmentContext` + `regimenFromStratificationAnswers` | `tests/veritasInterpretation.test.ts`, `tests/stratificationVersions.test.ts` | IMPLEMENTADO Y VALIDADO |
 | 4 | Diccionario versionado, exportación histórica | `CLINICAL_SCHEMA_VERSION='coamo-clinical-2'`, `researchExport/*` (`aplicabilidad`, `estado_variable`) | `tests` de exportación (275 pasan) | IMPLEMENTADO Y VALIDADO |
-| 5 | Edad adaptada a la transición | `computeStratification` v2.1 (edad 0 pts, transición +4) | `tests/stratificationVersions.test.ts` (21); SQL `20_strat_model_versions.sql` | PREPARADO, PENDIENTE DE APROBACIÓN METODOLÓGICA |
-| 5 | Retirar calidad de vida si no está justificada | v2.1 sin `low_qol` (máx. 58) | ídem | PREPARADO, PENDIENTE DE APROBACIÓN METODOLÓGICA |
+| 5 | Edad adaptada a la transición | `computeStratification` v2.1 (edad 0 pts, transición +4) | `tests/stratificationVersions.test.ts` (21); SQL `20_strat_model_versions.sql` | IMPLEMENTADO Y ACTIVADO en código por decisión del IP (requiere migración de activación) |
+| 5 | Retirar calidad de vida si no está justificada | v2.1 sin `low_qol` (máx. 58) | ídem | IMPLEMENTADO Y ACTIVADO en código por decisión del IP (requiere migración de activación) |
 | 5 | Revisión matemática de puntuaciones y niveles | `stratificationAnalysis.ts` (`scoreRanges`, `validateCutoffs`, `answersForScore`) | `tests/stratificationVersions.test.ts` | IMPLEMENTADO Y VALIDADO |
 | 5 | Configuración en una única fuente | `stratificationModel.ts` | `tests/stratificationVersions.test.ts` | IMPLEMENTADO Y VALIDADO |
 | 5 | Tabla comparativa y versionado sin recalcular históricos | `compareVersions`; SQL `enforce_stratification` conserva `old.model_version` | SQL: «una corrección conserva la versión de la fila (v2.1)» | IMPLEMENTADO Y VALIDADO |
@@ -52,13 +52,13 @@ No contiene declaración genérica de éxito: cada punto indica su estado y la p
 **Interpretaciones que deben confirmarse (mías, no del protocolo):**
 1. «Gravedad de la enfermedad» se interpretó como `hemophilia_severity` y `vwd_type` (ambas retiradas). **Confirmar.** Ojo: ambas puntúan en el modelo CMO; la estratificación sigue preguntándolas al profesional, pero ya no se proponen desde los datos clínicos.
 2. Las variables EVW (`mucocutaneous_bleeding`, `anemia_iron_deficiency`) son booleanas y **provisionales**: el protocolo no las define.
-3. Menor en transición (v2.1): edad = 0 puntos (peso ya definido por el modelo) y transición = +4. **Aprobación metodológica pendiente.**
+3. Menor en transición (v2.1): edad = 0 puntos (peso ya definido por el modelo) y transición = +4. **Confirmado por el IP (09/12/2026).**
 
 **Pendientes (requieren decisión externa):**
-- Enmienda del protocolo y HIP/CI de menores aprobados por el CEIm antes de activar `eligibility_extended`.
-- Aprobación de v2.1 por el IP/autores del modelo y, en su caso, revisión de cortes/nivel 3 con datos de validación.
-- PDF oficial EQ-5D-3L (papel) con licencia EuroQol.
-- Trasladar las 3 migraciones a `ramonmorillo/dermapex`, pasar su CI y aplicarlas con copia de seguridad y autorización.
+- CEIm (enmienda y HIP/CI de menores): gestión del IP. Queda constancia de que la herramienta ya acepta menores en transición con la BD activada.
+- Revisión de cortes/nivel 3 con datos de validación (no modificados).
+- PDF oficial EQ-5D-3L (papel): lo aportará el IP; hasta entonces, bloqueado por documentación.
+- Aplicar las migraciones en la BD (COAMO y DERMAPEX son proyectos distintos que comparten Supabase: las migraciones solo tocan objetos `coag_*`; el historial canónico vive en el repositorio `dermapex`, que solo se usa aquí como esquema de regresión) con copia de seguridad y autorización.
 
 **Hallazgo de metodología (para el IP):** retirar `low_qol` solo reclasifica a los pacientes con calidad de vida = «Sí» cuya puntuación v2.0 es exactamente 28 (P1→P2) o 20 (P2→P3). Con v2.1 los rangos son P3 0–19, P2 20–27, P1 28–58. Cambiar los cortes es una decisión clínica, no técnica.
 
@@ -67,11 +67,11 @@ No contiene declaración genérica de éxito: cada punto indica su estado y la p
 | Prueba | Resultado |
 |---|---|
 | `npx tsc -b` | Sin errores |
-| `npx vitest run` | 20 archivos pasan, 1 omitido; **275 tests pasan, 4 omitidos** (los omitidos ya lo estaban) |
+| `npx vitest run` | 20 archivos pasan, 1 omitido; **275 tests pasan, 4 omitidos** (los omitidos ya lo estaban). Tras la activación, las baterías históricas se fijan explícitamente a v2.0/ELIG-v1 |
 | `npm run build` | Correcto (aviso de tamaño de chunk, preexistente) |
 | `bash db/pending/tests/run.sh` (migración 22/11) | «TODAS LAS PRUEBAS SUPERADAS» |
-| `DERMAPEX_DIR=… bash db/pending/tests/run_canonical.sh` | Exit 0; 0 líneas con `FALLO`/`ERROR`. 33 migraciones canónicas + 3 nuevas + batería canónica completa (16 ficheros, 10–97) + 3 ficheros propios (eligibilidad 21 aserciones, versiones del modelo 17, EVW 6; todas OK) + `.down` en orden inverso (esquema restaurado) + reaplicación |
-| E2E Playwright (API simulada, 1280 px): `agenda-export`, `evolution-library`, `questionnaires` | 19 + 38 + 48 comprobaciones OK, exit 0 en las tres |
+| `DERMAPEX_DIR=… bash db/pending/tests/run_canonical.sh` | Exit 0; 0 líneas con `FALLO`/`ERROR`. 33 migraciones canónicas + 3 nuevas + batería canónica completa (16 ficheros, 10–97) + 3 ficheros propios (eligibilidad 21 aserciones, versiones del modelo 17, EVW 6; todas OK) + `.down` en orden inverso (esquema restaurado) + reaplicación + migración de activación aplicada, probada (menor en transición incluido y estratificado con v2.1) y revertida |
+| E2E Playwright (API simulada, 1280 px): `agenda-export`, `evolution-library`, `questionnaires` | 19 + 38 + 48 comprobaciones OK, exit 0 en las tres (tras la activación; `questionnaires` se adaptó a v2.1: ya no hay pregunta de calidad de vida) |
 
 **No ejecutado (honestidad):** E2E a 390 px (móvil); pruebas contra una base Supabase real (la RLS/triggers se validaron solo en PostgreSQL 16 local con el esquema canónico); validación clínica de las variables EVW.
 
@@ -103,13 +103,13 @@ No contiene declaración genérica de éxito: cada punto indica su estado y la p
 3. Aplicar **antes** de publicar el frontend (el frontend degrada sin ellas: sondeo de columnas, aviso EVW, criterios ampliados no escritos, exportación con `fallbackColumns`).
 4. Verificar: columnas y permisos, RLS y `coag_app_gate` sin cambios, `eligibility_extended = 'off'`, `strat_model_active() = 'CMO-COAG-SEFH-v2.0'`.
 5. Reversión: ejecutar los `.down.sql` en orden inverso. Solo se pierden los valores escritos en las columnas nuevas tras aplicar.
-6. Para activar los criterios ampliados (solo tras aprobación CEIm): `update coag_private.coag_config set value = 'on' where key = 'eligibility_extended';` y poner `ACTIVE_ELIGIBILITY_VERSION = 'ELIG-v2-transition'` en el frontend. La activación de v2.1 exige además cambiar `strat_model_active()` y `ACTIVE_STRATIFICATION_MODEL` (decisión formal).
+6. **Activación (orden obligatorio):** aplicar las tres migraciones `20261209120000/121000/122000`; después `db/pending/activation/20261209123000_…sql` (bandera `on` y `strat_model_active()` = v2.1); **solo entonces** publicar este frontend (ya trae `ACTIVE_ELIGIBILITY_VERSION = 'ELIG-v2-transition'` y `ACTIVE_STRATIFICATION_MODEL = 'CMO-COAG-SEFH-v2.1'`). Publicar el frontend antes provocaría errores al leer/escribir las columnas ampliadas. Reversión: su `.down.sql` y volver las constantes.
 
 ## 8. Changelog
 
 - Datos clínicos simplificados (30 variables retiradas de la UI, conservadas en BD y exportación), formulario dinámico por patología, tres estados de variable, diccionario `coamo-clinical-2`.
-- Registro único de versiones del modelo CMO; v2.1 preparada y probada, no activa.
-- Elegibilidad ampliada (transición) preparada tras bandera, no activa.
+- Registro único de versiones del modelo CMO; v2.1 **activada** (decisión del IP 09/12/2026).
+- Elegibilidad ampliada (transición) **activada** en código; migración de activación separada.
 - «Prever» → «Planificar» con ayuda accesible.
 - Texto VERITAS-PRN/PRO unificado; infraestructura EQ-5D-3L en papel (pendiente del documento oficial).
 - 3 migraciones aditivas con reversión y arnés de pruebas sobre el esquema canónico.

@@ -12,6 +12,8 @@ se dejan aquí, **probadas pero sin aplicar**, para trasladarlas allí.
 | `20261209121000_coag_eligibility_transition.sql` (+`.down`) | `coag_inclusions` (+3 columnas); `coag_private.coag_config`, `eligibility_extended_enabled()`, `inclusion_ready()`, trigger de versión de criterios | Aditiva; **bandera apagada por defecto** | Probada con bandera apagada y encendida. **No aplicada. No activa** |
 | `20261209122000_coag_strat_model_versions.sql` (+`.down`) | `strat_model_active/strat_spec_v/strat_priority_v/stratification_result_v`; `enforce_stratification()` versionada | Aditiva; v2.0 sigue activa, v2.1 preparada | Probada (equivalencia v2.0, v2.1, conservación de versión). **No aplicada** |
 
+**Activación (decisión del IP 09/12/2026):** `activation/20261209123000_coag_activate_extended_eligibility_and_cmo_v21.sql` (+`.down`) pone la bandera en `on` y `strat_model_active()` = v2.1. Se aplica tras las tres anteriores y antes de publicar el frontend activado. COAMO y DERMAPEX son proyectos distintos que comparten Supabase: estas migraciones solo tocan objetos `coag_*`.
+
 Orden de aplicación: las tres de `20261209…` en orden de nombre (son independientes entre sí). El frontend degrada sin ellas
 (sondeo de columnas, aviso en el formulario EVW, criterios ampliados no escritos, exportación con `fallbackColumns`).
 

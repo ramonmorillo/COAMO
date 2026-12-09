@@ -33,7 +33,7 @@ export type StratificationModelDef = {
 export const STRATIFICATION_MODELS: Record<string, StratificationModelDef> = {
   'CMO-COAG-SEFH-v2.0': {
     version: 'CMO-COAG-SEFH-v2.0',
-    status: 'active',
+    status: 'superseded',
     label: 'Modelo SEFH v2.0 (23 variables, 26 preguntas; máx. 59)',
     excludedVariables: [],
     cutoffs: { priority1_min: 28, priority2_min: 20 },
@@ -43,8 +43,8 @@ export const STRATIFICATION_MODELS: Record<string, StratificationModelDef> = {
   },
   'CMO-COAG-SEFH-v2.1': {
     version: 'CMO-COAG-SEFH-v2.1',
-    status: 'prepared_pending_approval',
-    label: 'Modelo v2.1 propuesto (sin calidad de vida; máx. 58; transición pediátrica)',
+    status: 'active',
+    label: 'Modelo v2.1 (sin calidad de vida; máx. 58; transición pediátrica)',
     excludedVariables: ['low_qol'],
     cutoffs: { priority1_min: 28, priority2_min: 20 },
     pediatricTransitionAllowed: true,
@@ -52,12 +52,12 @@ export const STRATIFICATION_MODELS: Record<string, StratificationModelDef> = {
       'Propuesta del equipo investigador: los cuestionarios de calidad de vida permiten medir cambios longitudinales, pero no hay un punto de corte validado para «baja calidad de vida» ' +
       'en COAMO (el modelo tampoco lo define: juicio profesional). Sin esa variable se restablecen las condiciones del pretest con el que se fijaron los cortes 20/28. ' +
       'Los cortes se mantienen: no hay valores alternativos documentados.',
-    approval: 'PENDIENTE de aprobación metodológica (IP / autores del modelo). No activa.',
+    approval: 'Activada por decisión del IP (09/12/2026). Cortes sin modificar. Requiere la migración de activación en la BD.',
   },
 };
 
 /** Versión con la que se calculan las nuevas estratificaciones. Cambiarla exige decisión formal + migración de BD (strat_model_active). */
-export const ACTIVE_STRATIFICATION_MODEL: string = 'CMO-COAG-SEFH-v2.0';
+export const ACTIVE_STRATIFICATION_MODEL: string = 'CMO-COAG-SEFH-v2.1';
 
 export function modelDef(version: string = ACTIVE_STRATIFICATION_MODEL): StratificationModelDef {
   const def = STRATIFICATION_MODELS[version];
@@ -76,18 +76,19 @@ export function priorityByCutoffs(score: number, cutoffs: { priority1_min: numbe
 
 // ── Elegibilidad: versiones de los criterios (trazabilidad; ver study.ts y la migración pendiente 20261209121000) ──
 
-export type EligibilityVersionDef = { version: string; status: 'active' | 'prepared_pending_approval'; description: string; approval: string };
+type ElStatus = 'active' | 'prepared_pending_approval' | 'superseded';
+export type EligibilityVersionDef = { version: string; status: ElStatus; description: string; approval: string };
 export const ELIGIBILITY_VERSIONS: Record<string, EligibilityVersionDef> = {
   'ELIG-v1-adult18': {
-    version: 'ELIG-v1-adult18', status: 'active',
+    version: 'ELIG-v1-adult18', status: 'superseded' as ElStatus,
     description: 'Protocolo de 30/08/2026 (p. 9): edad ≥ 18 años. HIP/CI de adultos v2 (25/09/2026).',
     approval: 'Aprobada por el CEIm (2026-0810-1, 21/10/2026).',
   },
   'ELIG-v2-transition': {
-    version: 'ELIG-v2-transition', status: 'prepared_pending_approval',
+    version: 'ELIG-v2-transition', status: 'active',
     description: 'Edad ≥ 18 años o menor de 18 en transición asistencial pediátrico-adulto documentada; requiere consentimiento específico de menores.',
-    approval: 'PENDIENTE: enmienda del protocolo y HIP/CI de menores aprobadas por el CEIm. No activa.',
+    approval: 'Activada por decisión del IP (09/12/2026); la tramitación de la enmienda y del HIP/CI de menores ante el CEIm la gestiona el IP.',
   },
 };
 /** Criterios con los que se evalúa la elegibilidad en producción. NO cambiar sin enmienda aprobada y activación coordinada en la BD. */
-export const ACTIVE_ELIGIBILITY_VERSION: string = 'ELIG-v1-adult18';
+export const ACTIVE_ELIGIBILITY_VERSION: string = 'ELIG-v2-transition';

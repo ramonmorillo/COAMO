@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { daysBetween, formatDate, inclusionGaps, type InclusionRecord } from '../src/domain/study';
+import { daysBetween, formatDate, inclusionGaps as inclusionGapsIn, type InclusionRecord } from '../src/domain/study';
 import { STRAT_VARIABLES } from '../src/domain/stratification';
+
+// Los escenarios históricos del protocolo (≥18) se fijan en ELIG-v1; los de la ampliación pasan V2 explícitamente.
+const inclusionGaps = (r: Parameters<typeof inclusionGapsIn>[0], p: Parameters<typeof inclusionGapsIn>[1], v: string = 'ELIG-v1-adult18') => inclusionGapsIn(r, p, v);
 
 const complete: InclusionRecord = {
   inc_age_18: true,
@@ -93,11 +96,11 @@ const V2 = 'ELIG-v2-transition';
 const minor = (age = 16) => ({ age_at_inclusion: age, sex: 'female' });
 
 describe('configuración de los criterios de elegibilidad', () => {
-  it('en producción rige ELIG-v1-adult18; la ampliación está preparada pero NO activa', () => {
-    expect(ACTIVE_ELIGIBILITY_VERSION).toBe('ELIG-v1-adult18');
-    expect(ELIGIBILITY_VERSIONS['ELIG-v1-adult18'].status).toBe('active');
-    expect(ELIGIBILITY_VERSIONS[V2].status).toBe('prepared_pending_approval');
-    expect(ELIGIBILITY_VERSIONS[V2].approval).toMatch(/PENDIENTE/);
+  it('rige ELIG-v2-transition (decisión del IP 09/12/2026); v1 queda como histórica', () => {
+    expect(ACTIVE_ELIGIBILITY_VERSION).toBe(V2);
+    expect(ELIGIBILITY_VERSIONS['ELIG-v1-adult18'].status).toBe('superseded');
+    expect(ELIGIBILITY_VERSIONS[V2].status).toBe('active');
+    expect(ELIGIBILITY_VERSIONS[V2].approval).toMatch(/CEIm/);
     expect(eligibilityVersionLabel()).toMatch(/≥ 18/);
   });
 

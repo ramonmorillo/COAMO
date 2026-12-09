@@ -45,13 +45,13 @@ const SP = { age: { lt18: 0, '18_50': 1, gt50: 2 }, obesity: { yes: 1, no: 0 }, 
   advanced_therapy: { yes: 0, no: 0 }, route: { sc_only: 0, sc_iv: 1, iv: 2 }, dose_change: { yes: 2, no: 0 }, extra_doses: { yes: 3, no: 0 },
   home_dispensing: { yes: 1, no: 0 }, prophylaxis: { yes: 3, no: 0 }, non_adherence: { yes: 4, no: 0 }, socioeconomic: { yes: 3, no: 0 },
   intense_activity: { yes: 1, no: 0 }, cv_risk: { yes: 2, no: 0 }, access_difficulty: { yes: 2, no: 0 }, limited_knowledge: { yes: 3, no: 0 },
-  transition: { yes: 4, no: 0 }, low_qol: { yes: 1, no: 0 } };
+  transition: { yes: 4, no: 0 } };
 function strat(row) {
   const a = row.answers || {}; let mn = 0, mx = 0;
   for (const [k, o] of Object.entries(SP)) { if (a[k] in o) { mn += o[a[k]]; mx += o[a[k]]; } else mx += Math.max(...Object.values(o)); }
   const pr = s => (s >= 28 ? 1 : s >= 20 ? 2 : 3);
   const mp = a.advanced_therapy === 'yes' ? 1 : a.age && a.advanced_therapy && pr(mn) === pr(mx) ? pr(mn) : null;
-  return { score_min: mn, score_max: mx, score: mn === mx ? mn : null, model_priority: mp, final_priority: row.raised_priority ?? mp, model_version: 'CMO-COAG-SEFH-v2.0' };
+  return { score_min: mn, score_max: mx, score: mn === mx ? mn : null, model_priority: mp, final_priority: row.raised_priority ?? mp, model_version: 'CMO-COAG-SEFH-v2.1' };
 }
 function filterRows(rows, params) {
   return rows.filter(row => [...params].every(([k, v]) => {
@@ -191,7 +191,7 @@ const results = []; const ok = (cond, msg) => { results.push(`${cond ? 'OK ' : '
   const head = lines[0].split(','); const v0 = lines[1].split(',');
   ok(v0[head.indexOf('iexpac_global')] === '9.0909' && v0[head.indexOf('iexpac_q12')] === '2' && v0[head.indexOf('vpro_status')] === 'not_applicable', 'CSV: global corregido 9,0909 (suma 51), ítem condicionado y estado VERITAS-Pro');
 
-  // Estratificación CMO (modelo SEFH v2.0): VF sin datos clínicos propios → propuestas desde V0, cálculo y elevación.
+  // Estratificación CMO (modelo v2.1 activo): VF sin datos clínicos propios → propuestas desde V0, cálculo y elevación.
   await page.goto('http://127.0.0.1:4180/COAMO/#/patients/p1');
   await page.getByRole('link', { name: 'Estratificación CMO' }).first().waitFor();
   ok(await page.getByRole('link', { name: 'Estratificación CMO' }).count() === 2, 'ficha: estratificación disponible en cada visita realizada');
@@ -202,7 +202,7 @@ const results = []; const ok = (cond, msg) => { results.push(`${cond ? 'OK ' : '
   const pick = (id, index) => page.locator(`input[name="strat-${id}"]`).nth(index).check();
   const plan = { hemophilia_severity: 2, route: 2, non_adherence: 0, limited_knowledge: 0, cv_risk: 0, obesity: 0, spontaneous_bleeds_gt2: 0, pain: 0, bleeding_management: 0 };
   const yesNo = ['inhibitors', 'joint_status', 'comorbidity', 'degenerative_joint', 'psychological', 'advanced_therapy', 'dose_change', 'extra_doses',
-    'home_dispensing', 'socioeconomic', 'intense_activity', 'access_difficulty', 'transition', 'low_qol'];
+    'home_dispensing', 'socioeconomic', 'intense_activity', 'access_difficulty', 'transition'];
   for (const id of yesNo) await pick(id, 1);
   for (const [id, index] of Object.entries(plan)) await pick(id, index);
   const resultText = await page.locator('#strat-result').locator('..').innerText();
@@ -219,7 +219,7 @@ const results = []; const ok = (cond, msg) => { results.push(`${cond ? 'OK ' : '
   await confirm.click();
   await page.getByText('Estratificación confirmada: Prioridad 1.').waitFor();
   const sw = writes.filter(w => w.table === 'coag_stratifications').pop();
-  ok(sw.m === 'POST' && sw.body.status === 'completed' && sw.body.clinical_source_visit_id === 'v0' && Object.keys(sw.body.answers).length === 25
+  ok(sw.m === 'POST' && sw.body.status === 'completed' && sw.body.clinical_source_visit_id === 'v0' && Object.keys(sw.body.answers).length === 24
     && sw.body.raised_priority === 1 && sw.body.restratification_reason === 'Cambio de tratamiento' && sw.body.suggestions.prophylaxis.value === 'yes'
     && !('model_priority' in sw.body) && !('score' in sw.body),
     'guardado: respuestas, propuestas con procedencia, origen V0, elevación y motivo; el cliente no envía puntuaciones');
