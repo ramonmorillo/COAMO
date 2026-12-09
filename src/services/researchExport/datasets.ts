@@ -11,8 +11,8 @@
 // y las de la estratificación (coag_private.stratification_result). Aquí no se recalcula nada clínico:
 // solo se reorganiza. Identificadores: study_code para el paciente y el UUID de cada registro.
 
-import { ALL_CLINICAL_FIELDS, type ClinicalField } from '../../domain/clinicalSchema';
-import { INSTRUMENT_CODES, INSTRUMENTS, instrumentItems, type InstrumentCode } from '../../domain/questionnaires/instruments';
+import { ALL_CLINICAL_FIELDS, CLINICAL_SCHEMA_VERSION, fieldApplies, type ClinicalField, type Diagnosis } from '../../domain/clinicalSchema';
+import { INSTRUMENT_CODES, INSTRUMENTS, VERITAS_INTERPRETATION_TEXT, instrumentItems, type InstrumentCode } from '../../domain/questionnaires/instruments';
 import { activatesException, DIMENSION_LABEL, STRAT_VARIABLES, STRATIFICATION_MODEL_VERSION } from '../../domain/stratification';
 import {
   DIAGNOSIS_LABEL, MODALITY_LABEL, QUESTIONNAIRE_SUPPORT_LABEL, SEX_LABEL, STATUS_LABEL, STATUS_REASON_LABEL, VISIT_STATUS_LABEL, VISIT_TYPE_LABEL,
@@ -43,7 +43,11 @@ export const TABLE_REQUESTS = {
     orderBy: 'patient_id',
   },
   visits: { table: 'coag_visits', columns: 'id,patient_id,visit_type,visit_date,status,modality,is_scheduled,created_at,updated_at', orderBy: 'id' },
-  clinical: { table: 'coag_clinical_assessments', columns: ['visit_id', ...CLINICAL_KEYS, 'bmi', 'updated_at'].join(','), orderBy: 'visit_id' },
+  clinical: {
+    table: 'coag_clinical_assessments', columns: ['visit_id', ...CLINICAL_KEYS, 'bmi', 'updated_at'].join(','), orderBy: 'visit_id',
+    // Sin la migración 20261209120000_coag_clinical_vwd_variables (columnas de EVW) se exporta igual, con esas columnas vacías.
+    fallbackColumns: ['visit_id', ...ALL_CLINICAL_FIELDS.filter((f) => !f.pendingMigration).map((f) => f.key), 'bmi', 'updated_at'].join(','),
+  },
   questionnaires: {
     table: 'coag_questionnaire_administrations',
     columns:
@@ -132,8 +136,13 @@ function clinicalColumn(field: ClinicalField, name = field.key, labelSuffix = ''
     unit: 'unit' in field ? field.unit : undefined,
     definition: field.hint,
     visit,
-    notes: [field.source, field.appliesTo ? `Solo ${field.appliesTo.join('/')}: vacío en el resto de diagnósticos.` : null,
-      field.hiddenFor ? `No se recoge en ${field.hiddenFor.join('/')} desde el 22/11/2026 (formulario condicional); los valores registrados antes se conservan.` : null].filter(Boolean).join('. '),
+    applicability: field.appliesTo ? field.appliesTo.join('/') : field.hiddenFor ? `Todos excepto ${field.hiddenFor.join('/')}` : undefined,
+    variableStatus: field.retired
+      ? `retirada del formulario desde ${field.retired.since} (valores históricos conservados; vacío en registros posteriores = no recogida, no «No»)`
+      : field.pendingMigration ? `vigente; columna creada por la migración ${field.pendingMigration} (vacía hasta aplicarla)` : 'vigente',
+    notes: [field.source, field.appliesTo ? `Solo ${field.appliesTo.join('/')}: vacío en el resto de diagnósticos (No aplicable).` : null,
+      field.hiddenFor ? `No se recoge en ${field.hiddenFor.join('/')} desde el 22/11/2026 (formulario condicional); los valores registrados antes se conservan.` : null,
+      field.retired ? field.retired.reason : null, field.provisional ?? null].filter(Boolean).join('. '),
   });
 }
 
@@ -166,11 +175,11 @@ const Q_METRICS: Record<InstrumentCode, Metric[]> = {
   EVASAF: [{ key: 'items_answered', suffix: 'n_respondidos', label: 'EVASAF ítems respondidos (0-10)', type: 'integer', rule: 'scores.items_answered. Sin puntuación total (no hay regla aprobada).' }],
   VERITAS_PRN: [
     { key: 'items_answered', suffix: 'n_respondidos', label: 'VERITAS-PRN ítems respondidos (0-24)', type: 'integer', rule: 'scores.items_answered.' },
-    { key: 'total', suffix: 'total', label: 'VERITAS-PRN puntuación total (24-120; menor = mayor adherencia)', type: 'integer', rule: 'scores.total = suma de los 24 ítems puntuados 1-5 con ítems 6, 7, 12, 13, 17, 19, 20 y 23 invertidos (documento «VERITAS-PRN puntuación»; Duncan 2010); vacío si falta algún ítem (sin imputación). Sin puntos de corte.' },
+    { key: 'total', suffix: 'total', label: `VERITAS-PRN puntuación total. ${VERITAS_INTERPRETATION_TEXT}`, type: 'integer', rule: 'scores.total = suma de los 24 ítems puntuados 1-5 con ítems 6, 7, 12, 13, 17, 19, 20 y 23 invertidos (documento «VERITAS-PRN puntuación»; Duncan 2010); vacío si falta algún ítem (sin imputación). Sin puntos de corte.' },
   ],
   VERITAS_PRO: [
     { key: 'items_answered', suffix: 'n_respondidos', label: 'VERITAS-Pro ítems respondidos (0-24)', type: 'integer', rule: 'scores.items_answered.' },
-    { key: 'total', suffix: 'total', label: 'VERITAS-Pro puntuación total (24-120; menor = mayor adherencia)', type: 'integer', rule: 'scores.total = suma de los 24 ítems puntuados 1-5 con ítems 6, 7, 11, 13, 14, 16, 17, 18, 19, 20 y 23 invertidos (documento «VERITAS-Pro puntuación»; Duncan 2010); vacío si falta algún ítem (sin imputación). Sin puntos de corte.' },
+    { key: 'total', suffix: 'total', label: `VERITAS-Pro puntuación total. ${VERITAS_INTERPRETATION_TEXT}`, type: 'integer', rule: 'scores.total = suma de los 24 ítems puntuados 1-5 con ítems 6, 7, 11, 13, 14, 16, 17, 18, 19, 20 y 23 invertidos (documento «VERITAS-Pro puntuación»; Duncan 2010); vacío si falta algún ítem (sin imputación). Sin puntos de corte.' },
   ],
 };
 
@@ -389,7 +398,8 @@ export function buildDatasets(raw: RawData, todayIso: string): BuildResult {
         BMI_FIELD('bmi'),
         updatedAt('coag_clinical_assessments'),
       ],
-      rows: raw.clinical,
+      // Con la lectura de respaldo (BD sin la migración EVW) las columnas pendientes no llegan: se exportan vacías, nunca ausentes.
+      rows: raw.clinical.map((r) => ({ ...Object.fromEntries(ALL_CLINICAL_FIELDS.filter((f) => f.pendingMigration).map((f) => [f.key, null])), ...r })),
     },
     {
       id: 'cuestionarios_registros', folder: 'raw', title: 'Cuestionarios (registro original)', grain: 'Un instrumento administrado en una visita', key: ['id'],
@@ -586,6 +596,8 @@ export function buildDatasets(raw: RawData, todayIso: string): BuildResult {
     c('is_scheduled', 'Visita programada (frente a no programada)', 'boolean', 'coag_visits.is_scheduled', { values: YES_NO }),
     c('dias_desde_basal', 'Días desde la visita basal', 'integer', 'derivada', { unit: 'días', rule: 'visit_date − fecha de la basal no anulada; vacío si no hay basal.' }),
     c('datos_clinicos_registrados', 'Datos clínicos registrados en la visita', 'boolean', 'derivada', { values: YES_NO, rule: 'Existe registro en coag_clinical_assessments (solo basal y final).' }),
+    c('datos_clinicos_variables_no_aplicables', 'Variables clínicas que NO APLICAN al diagnóstico', 'string', 'derivada',
+      { rule: `Claves de las variables de coag_clinical_assessments que no corresponden al diagnóstico del paciente (esquema ${CLINICAL_SCHEMA_VERSION}). Una celda vacía en esas variables significa «No aplicable», no «No» ni «No registrado».` }),
     c('evolucion_farmaceutica_registrada', 'Evolución farmacéutica registrada en la visita', 'boolean', 'derivada', { values: YES_NO, rule: 'Existe registro en coag_visit_evolutions (texto en raw/evolucion_farmaceutica).' }),
     c('actuaciones_realizadas', 'Actuaciones farmacéuticas realizadas en la visita', 'integer', 'derivada', { rule: 'Nº de registros de coag_interventions con status = performed (no cuenta previstas, anuladas ni recomendadas). 0 = ninguna registrada como realizada.' }),
     c('actuaciones_previstas', 'Actuaciones farmacéuticas previstas en la visita', 'integer', 'derivada', { rule: 'Nº de registros con status = planned.' }),
@@ -608,6 +620,9 @@ export function buildDatasets(raw: RawData, todayIso: string): BuildResult {
       is_scheduled: v.is_scheduled,
       dias_desde_basal: daysBetween(schedule?.baseline_date as string | null, v.visit_date as string),
       datos_clinicos_registrados: clinicalByVisit.has(v.id as string),
+      datos_clinicos_variables_no_aplicables: p?.diagnosis
+        ? ALL_CLINICAL_FIELDS.filter((f) => !fieldApplies(f, p.diagnosis as Diagnosis)).map((f) => f.key).join(';') || null
+        : null,
       evolucion_farmaceutica_registrada: evolutionByVisit.has(v.id as string),
       actuaciones_realizadas: (interventionsByVisit.get(v.id as string) ?? []).filter((r) => r.status === 'performed').length,
       actuaciones_previstas: (interventionsByVisit.get(v.id as string) ?? []).filter((r) => r.status === 'planned').length,
@@ -663,8 +678,8 @@ export function buildDatasets(raw: RawData, todayIso: string): BuildResult {
     { name: 'iexpac_global_cambio_vf_v0', label: 'Cambio en IEXPAC global (VF − V0). Variable principal', from: 'iexpac_global', type: 'decimal' },
     { name: 'eq5d_eva_cambio_vf_v0', label: 'Cambio en EQ-5D-3L EVA (VF − V0)', from: 'eq5d_eva', type: 'integer' },
     { name: 'cmo_puntuacion_cambio_vf_v0', label: 'Cambio en la puntuación CMO (VF − V0)', from: 'cmo_puntuacion', type: 'integer' },
-    { name: 'vprn_total_cambio_vf_v0', label: 'Cambio en VERITAS-PRN total (VF − V0; negativo = hacia mayor adherencia)', from: 'vprn_total', type: 'integer' },
-    { name: 'vpro_total_cambio_vf_v0', label: 'Cambio en VERITAS-Pro total (VF − V0; negativo = hacia mayor adherencia)', from: 'vpro_total', type: 'integer' },
+    { name: 'vprn_total_cambio_vf_v0', label: 'Cambio en VERITAS-PRN total (VF − V0; negativo = descenso de la puntuación = cambio hacia mayor adherencia)', from: 'vprn_total', type: 'integer' },
+    { name: 'vpro_total_cambio_vf_v0', label: 'Cambio en VERITAS-Pro total (VF − V0; negativo = descenso de la puntuación = cambio hacia mayor adherencia)', from: 'vpro_total', type: 'integer' },
   ];
   for (const ch of changeVars) {
     wideColumns.push(c(ch.name, ch.label, ch.type, 'derivada', { rule: `${ch.from}_vf − ${ch.from}_v0; vacío si falta alguno (solo pares completos). Redondeo a 4 decimales.` }));
@@ -817,8 +832,8 @@ export function buildDatasets(raw: RawData, todayIso: string): BuildResult {
     { id: 'evasaf_suma_descriptiva', label: 'EVASAF suma descriptiva (10-50; no validada)', instrument: 'EVASAF', direction: 'mayor_mejor', scale: '10-50',
       version: (r) => `${String(r.instrument_version ?? '—')} · ${EVASAF_DESCRIPTIVE_SUM_VERSION}`,
       value: (r) => (r.status === 'completed' ? evasafDescriptiveSum(r.responses as Responses) : null), source: adminsOf('EVASAF'), isAdmin: true },
-    { id: 'vprn_total', label: 'VERITAS-PRN total (24-120)', instrument: 'VERITAS_PRN', direction: 'menor_mejor', scale: '24-120', version: qVersion, value: scoreOf('total'), source: adminsOf('VERITAS_PRN'), isAdmin: true },
-    { id: 'vpro_total', label: 'VERITAS-Pro total (24-120)', instrument: 'VERITAS_PRO', direction: 'menor_mejor', scale: '24-120', version: qVersion, value: scoreOf('total'), source: adminsOf('VERITAS_PRO'), isAdmin: true },
+    { id: 'vprn_total', label: `VERITAS-PRN total. ${VERITAS_INTERPRETATION_TEXT}`, instrument: 'VERITAS_PRN', direction: 'menor_mejor', scale: '24-120', version: qVersion, value: scoreOf('total'), source: adminsOf('VERITAS_PRN'), isAdmin: true },
+    { id: 'vpro_total', label: `VERITAS-Pro total. ${VERITAS_INTERPRETATION_TEXT}`, instrument: 'VERITAS_PRO', direction: 'menor_mejor', scale: '24-120', version: qVersion, value: scoreOf('total'), source: adminsOf('VERITAS_PRO'), isAdmin: true },
     { id: 'cmo_puntuacion', label: 'Puntuación CMO total', instrument: null, direction: 'mayor_mas_necesidad', scale: '0-59', version: (r) => (r.model_version as string | null) ?? null,
       value: (r) => (r.status === 'completed' && typeof r.score === 'number' ? r.score : null), source: raw.stratifications, isAdmin: false },
     { id: 'cmo_prioridad', label: 'Prioridad CMO asignada (1 = máxima)', instrument: null, direction: 'menor_mas_necesidad', scale: '1-3', version: (r) => (r.model_version as string | null) ?? null,
@@ -877,7 +892,7 @@ export function buildDatasets(raw: RawData, todayIso: string): BuildResult {
         c('indicador_etiqueta', 'Indicador', 'string', 'derivada'),
         c('instrumento', 'Instrumento (vacío = estratificación CMO)', 'string', 'coag_questionnaire_administrations.instrument_code'),
         c('escala', 'Rango de la escala', 'string', 'derivada'),
-        c('direccion', 'Dirección de interpretación', 'string', 'derivada', { values: { mayor_mejor: 'Mayor = mejor', menor_mejor: 'Menor = mejor (VERITAS: menor = mayor adherencia)', mayor_mas_necesidad: 'Mayor = más necesidad de atención (no es «mejor/peor»)', menor_mas_necesidad: 'Prioridad 1 = máxima necesidad de atención' } }),
+        c('direccion', 'Dirección de interpretación', 'string', 'derivada', { values: { mayor_mejor: 'Mayor = mejor', menor_mejor: `Menor = mejor (VERITAS: ${VERITAS_INTERPRETATION_TEXT})`, mayor_mas_necesidad: 'Mayor = más necesidad de atención (no es «mejor/peor»)', menor_mas_necesidad: 'Prioridad 1 = máxima necesidad de atención' } }),
         c('version_calculo', 'Versión del instrumento y del cálculo', 'string', 'derivada', { rule: 'Cuestionarios: instrument_version · scoring_version. CMO: model_version.' }),
         c('valor', 'Valor registrado', 'decimal', 'derivada', { rule: 'Puntuación guardada por la BD (o suma descriptiva EVASAF derivada). Solo registros completados; vacío = ausente (ver motivo_ausencia).' }),
         c('motivo_ausencia', 'Motivo de valor ausente', 'string', 'derivada'),

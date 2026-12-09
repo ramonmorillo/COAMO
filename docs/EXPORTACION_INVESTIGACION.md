@@ -73,3 +73,10 @@ identificativos, o codificarlo en un vocabulario cerrado.
   el origen simulado. La cabecera `Content-Range` (recuentos) se comprobó en la prueba E2E con API simulada.
 - Con muchos datos y lectura secuencial la exportación puede tardar; si alguien registra datos mientras tanto, se cancela
   (por diseño) y hay que repetirla.
+
+## Diccionario de datos: aplicabilidad y estado (09/12/2026)
+
+El diccionario añade `aplicabilidad` (todas / solo HA-HB / solo EVW / retirada de la interfaz) y `estado_variable`
+(vigente / retirada con fecha / provisional pendiente de migración). Tres estados de valor: **registrado**, **no registrado**
+(vacío en una variable aplicable) y **no aplicable** (fuera del diagnóstico). Las variables retiradas se siguen exportando
+con sus datos históricos. `long_visitas` incluye `datos_clinicos_variables_no_aplicables`. Versión del esquema clínico: `coamo-clinical-2`.

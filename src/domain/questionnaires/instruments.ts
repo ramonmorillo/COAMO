@@ -7,6 +7,13 @@
 // (protocolo p. 10) y EVASAF (documento: 1 muy deficiente – 5 excelente) coincide con el valor de la
 // escala. En VERITAS-PRN y VERITAS-Pro es un código de posición (1 = Siempre … 5 = Nunca), no una puntuación.
 
+/**
+ * Texto interpretativo DEFINITIVO de VERITAS-PRN y VERITAS-Pro (decisión del equipo investigador, 09/12/2026; coincide con la
+ * clave de puntuación del IP: 24 = máxima adherencia, 120 = mínima). Única fuente: formularios, resultados, evolución,
+ * gráficos, exportaciones, diccionario y documentos descargables lo importan de aquí.
+ */
+export const VERITAS_INTERPRETATION_TEXT = 'Rango: 24–120 puntos. Una mayor puntuación indica una menor adherencia al tratamiento.';
+
 export type InstrumentCode = 'IEXPAC' | 'EQ5D3L' | 'EVASAF' | 'VERITAS_PRN' | 'VERITAS_PRO';
 export type AdministrationMode = 'self' | 'assisted' | 'interviewer';
 
@@ -411,7 +418,7 @@ export const INSTRUMENTS: Record<InstrumentCode, InstrumentDefinition> = {
     })),
     coreItemCodes: range(1, 24),
     scoringSummary: 'Cada ítem puntúa de 1 (comportamiento de máxima adherencia) a 5 (mínima adherencia) según el sentido de la pregunta: ítems 6, 7, 12, 13, 17, 19, 20 y 23 invertidos (Siempre = 5 … Nunca = 1); resto Siempre = 1 … Nunca = 5. Total = suma de los 24 ítems, de 24 (máxima adherencia) a 120 (mínima). Solo con los 24 ítems respondidos: el documento no define regla para respuestas ausentes, no se imputa. Sin puntos de corte ni subescalas (no definidos en el documento de puntuación).',
-    directionNote: 'Menor puntuación = mayor adherencia. Un descenso del total entre V0 y VF indica cambio hacia mayor adherencia (sin umbral de relevancia clínica documentado).',
+    directionNote: `${VERITAS_INTERPRETATION_TEXT} Un descenso del total entre V0 y VF indica cambio hacia mayor adherencia (sin umbral de relevancia clínica documentado).`,
     reference: 'Duncan NA, Kronenberger WG, Roberson CP, Shapiro AD. VERITAS-PRN: a new measure of adherence to episodic treatment regimens in haemophilia. Haemophilia. 2010 Jan;16(1):47-53. doi: 10.1111/j.1365-2516.2009.02094.x. PMID: 19754842.',
     scoringSource: 'Documento «VERITAS-PRN puntuación» (IP, 03/11/2026).',
     limitations: [
@@ -437,7 +444,7 @@ export const INSTRUMENTS: Record<InstrumentCode, InstrumentDefinition> = {
     })),
     coreItemCodes: range(1, 24),
     scoringSummary: 'Cada ítem puntúa de 1 (comportamiento de máxima adherencia) a 5 (mínima adherencia) según el sentido de la pregunta: ítems 6, 7, 11, 13, 14, 16, 17, 18, 19, 20 y 23 invertidos (Siempre = 5 … Nunca = 1); resto Siempre = 1 … Nunca = 5. Total = suma de los 24 ítems, de 24 (máxima adherencia) a 120 (mínima). Solo con los 24 ítems respondidos: el documento no define regla para respuestas ausentes, no se imputa. Sin puntos de corte ni subescalas (no definidos en el documento de puntuación).',
-    directionNote: 'Menor puntuación = mayor adherencia. Un descenso del total entre V0 y VF indica cambio hacia mayor adherencia (sin umbral de relevancia clínica documentado).',
+    directionNote: `${VERITAS_INTERPRETATION_TEXT} Un descenso del total entre V0 y VF indica cambio hacia mayor adherencia (sin umbral de relevancia clínica documentado).`,
     reference: 'Duncan N, Kronenberger W, Roberson C, Shapiro A. VERITAS-Pro: a new measure of adherence to prophylactic regimens in haemophilia. Haemophilia. 2010 Mar;16(2):247-55. doi: 10.1111/j.1365-2516.2009.02129.x. PMID: 19925631.',
     scoringSource: 'Documento «VERITAS-Pro puntuación» (IP, 03/11/2026).',
     limitations: [

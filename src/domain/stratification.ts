@@ -13,11 +13,13 @@
 //   · El profesional puede ELEVAR el nivel con motivo (M p. 19); nunca bajarlo.
 
 import type { Diagnosis } from './clinicalSchema';
+import { ACTIVE_STRATIFICATION_MODEL, STRATIFICATION_MODELS, modelDef, priorityByCutoffs } from './stratificationModel';
 import { FOLLOWUP_BY_PRIORITY } from './study';
 
-export const STRATIFICATION_MODEL_VERSION = 'CMO-COAG-SEFH-v2.0';
-export const PRIORITY_1_CUTOFF = 28;
-export const PRIORITY_2_CUTOFF = 20;
+// Versión, pesos excluidos y puntos de corte: ÚNICA fuente en stratificationModel.ts (registro de versiones).
+export const STRATIFICATION_MODEL_VERSION = ACTIVE_STRATIFICATION_MODEL;
+export const PRIORITY_1_CUTOFF = modelDef().cutoffs.priority1_min;
+export const PRIORITY_2_CUTOFF = modelDef().cutoffs.priority2_min;
 
 export type Priority = 1 | 2 | 3;
 
@@ -32,12 +34,21 @@ export const STRATIFICATION_RULES: Record<string, {
 }> = {
   'CMO-COAG-SEFH-v2.0': {
     source: 'SEFH, Adaptación del Modelo de Atención Farmacéutica CMO al paciente con coagulopatías congénitas, v2.0 (Tablas 1-4, pp. 12-16; p. 17)',
-    cutoffs: { priority1_min: 28, priority2_min: 20 },
+    cutoffs: { ...STRATIFICATION_MODELS['CMO-COAG-SEFH-v2.0'].cutoffs },
     theoretical_max: 59,
     exceptions: ['Terapia génica u otra terapia avanzada → Prioridad 1 sea cual sea la puntuación', 'Menor de 18 años → modelo pediátrico (sin nivel)'],
     missing_data: 'Pregunta sin responder ≠ 0 puntos: intervalo [mínimo, máximo]; nivel solo si ambos extremos coinciden',
     professional_override: 'Elevación por criterio profesional solo hacia arriba y con motivo (p. 19)',
     outside_pretest: ['low_qol'],
+  },
+  'CMO-COAG-SEFH-v2.1': {
+    source: 'v2.0 sin «Calidad de vida» y con tratamiento del menor en transición (PROPUESTA pendiente de aprobación metodológica; no activa)',
+    cutoffs: { ...STRATIFICATION_MODELS['CMO-COAG-SEFH-v2.1'].cutoffs },
+    theoretical_max: 58,
+    exceptions: ['Terapia génica u otra terapia avanzada → Prioridad 1 sea cual sea la puntuación', 'Menor de 18 años: solo se estratifica con transición asistencial documentada (pregunta «transition» = Sí); si no, modelo pediátrico (sin nivel)'],
+    missing_data: 'Igual que v2.0',
+    professional_override: 'Igual que v2.0',
+    outside_pretest: [],
   },
 };
 export type Dimension = 'demographic' | 'clinical' | 'treatment' | 'social';
@@ -171,14 +182,19 @@ export const STRAT_VARIABLES: StratVariable[] = [
 
 export type StratAnswers = Record<string, string | null | undefined>;
 
-export function applicableVariables(diagnosis: Diagnosis): StratVariable[] {
-  return STRAT_VARIABLES.filter((v) => !v.appliesTo || v.appliesTo.includes(diagnosis));
+export function applicableVariables(diagnosis: Diagnosis, version: string = ACTIVE_STRATIFICATION_MODEL): StratVariable[] {
+  const excluded = modelDef(version).excludedVariables;
+  return STRAT_VARIABLES.filter((v) => (!v.appliesTo || v.appliesTo.includes(diagnosis)) && !excluded.includes(v.id));
 }
 
+/** Prioridad según los cortes de la versión ACTIVA (un solo argumento: seguro con `.map(priorityForScore)`). */
 export function priorityForScore(score: number): Priority {
-  if (score >= PRIORITY_1_CUTOFF) return 1;
-  if (score >= PRIORITY_2_CUTOFF) return 2;
-  return 3;
+  return priorityByCutoffs(score, modelDef().cutoffs);
+}
+
+/** Prioridad según los cortes de una versión concreta (comparaciones entre versiones). */
+export function priorityForScoreIn(version: string, score: number): Priority {
+  return priorityByCutoffs(score, modelDef(version).cutoffs);
 }
 
 export type ScoredItem = { variable: StratVariable; answer: string | null; points: number | null; maxPoints: number };
@@ -200,8 +216,9 @@ export type StratificationResult = {
 
 const maxOf = (v: StratVariable) => Math.max(...v.options.map((o) => o.points));
 
-export function computeStratification(diagnosis: Diagnosis, answers: StratAnswers): StratificationResult {
-  const variables = applicableVariables(diagnosis);
+export function computeStratification(diagnosis: Diagnosis, answers: StratAnswers, version: string = ACTIVE_STRATIFICATION_MODEL): StratificationResult {
+  const def = modelDef(version);
+  const variables = applicableVariables(diagnosis, version);
   const byDimension: StratificationResult['byDimension'] = {
     demographic: { points: 0, max: 0 }, clinical: { points: 0, max: 0 }, treatment: { points: 0, max: 0 }, social: { points: 0, max: 0 },
   };
@@ -233,16 +250,26 @@ export function computeStratification(diagnosis: Diagnosis, answers: StratAnswer
   const base = { scoreMin, scoreMax, score, byDimension, items, missing, warnings };
 
   if (answers.age === 'lt18') {
-    return { ...base, status: 'pediatric_model', modelPriority: null, basis: null,
-      warnings: ['Paciente menor de 18 años: el modelo CMO indica usar la «Adaptación del Modelo CMO a Pacientes Crónicos Pediátricos» (y el estudio COAMO solo incluye adultos).'] };
+    // v2.1: el menor en transición asistencial documentada se estratifica (la edad < 18 puntúa 0, como ya define el modelo);
+    // sin transición documentada, o sin responderla, no se asigna nivel. v2.0: siempre modelo pediátrico.
+    if (!def.pediatricTransitionAllowed || answers.transition !== 'yes') {
+      const pending = def.pediatricTransitionAllowed && !answers.transition;
+      return { ...base, status: 'pediatric_model', modelPriority: null, basis: null,
+        warnings: [pending
+          ? 'Paciente menor de 18 años: indique si está en transición asistencial pediátrico-adulto; solo así se estratifica con este modelo.'
+          : def.pediatricTransitionAllowed
+            ? 'Paciente menor de 18 años sin transición asistencial: no se aplica este modelo (modelo pediátrico).'
+            : 'Paciente menor de 18 años: el modelo CMO indica usar la «Adaptación del Modelo CMO a Pacientes Crónicos Pediátricos» (y el estudio COAMO solo incluye adultos).'] };
+    }
+    warnings.push('Menor de 18 años en transición asistencial: la edad puntúa 0 (peso definido por el modelo) y la transición puntúa 4; criterio ampliado pendiente de aprobación.');
   }
   if (answers.advanced_therapy === 'yes') {
     return { ...base, status: 'determined', modelPriority: 1, basis: 'advanced_therapy',
       warnings: ['Terapia génica u otra terapia avanzada: Prioridad 1 con independencia de la puntuación (excepción del modelo, p. 17).'] };
   }
 
-  const low = priorityForScore(scoreMin);
-  const high = priorityForScore(scoreMax);
+  const low = priorityForScoreIn(version, scoreMin);
+  const high = priorityForScoreIn(version, scoreMax);
   const ageMissing = !answers.age;
   const advancedMissing = !answers.advanced_therapy;
   if (advancedMissing) warnings.push('Falta indicar si recibe terapia avanzada: si la recibe, es Prioridad 1 sea cual sea la puntuación.');
@@ -252,7 +279,7 @@ export function computeStratification(diagnosis: Diagnosis, answers: StratAnswer
     if (low !== high) warnings.push(`Con las preguntas sin responder la puntuación puede ir de ${scoreMin} a ${scoreMax} (Prioridad ${high} a ${low}): complete los datos para asignar el nivel.`);
     return { ...base, status: 'indeterminate', modelPriority: null, basis: null, warnings };
   }
-  if (answers.low_qol === 'yes' && priorityForScore(scoreMin - 1) !== low) {
+  if (answers.low_qol === 'yes' && !def.excludedVariables.includes('low_qol') && priorityForScoreIn(version, scoreMin - 1) !== low) {
     warnings.push('El nivel depende del punto de «calidad de vida», variable no incluida en el pretest con el que se fijaron los puntos de corte (modelo CMO, p. 17).');
   }
   if (score === null) warnings.push(`Faltan ${scoringMissing.length} pregunta(s), pero no pueden cambiar el nivel (intervalo ${scoreMin}-${scoreMax}).`);
@@ -269,6 +296,15 @@ export function finalPriority(modelPriority: Priority | null, raisedTo: Priority
 
 export function followUpFor(priority: Priority): string {
   return FOLLOWUP_BY_PRIORITY[priority];
+}
+
+/**
+ * Régimen de tratamiento derivado de la pregunta «Tratamiento profiláctico» de la estratificación (fuente única desde
+ * que el formulario clínico dejó de recogerlo, 09/12/2026). Sin respuesta no se asume ningún régimen.
+ */
+export function regimenFromStratificationAnswers(answers: StratAnswers | null | undefined): 'prophylaxis' | 'on_demand' | null {
+  const a = answers?.prophylaxis;
+  return a === 'yes' ? 'prophylaxis' : a === 'no' ? 'on_demand' : null;
 }
 
 // ── Información de apoyo al juicio profesional (spec COAMO §5.3-5.4; no puntúa) ──
@@ -302,12 +338,18 @@ const yn = (v: boolean | null) => (v === null ? null : v ? 'yes' : 'no');
  * Solo propone cuando la variable del protocolo corresponde a la del modelo; si la correspondencia es parcial
  * se indica en `from`. Nunca propone «No» desde un dato ausente.
  */
-export function suggestFromClinical(ageAtInclusion: number | null, clinical: ClinicalSnapshot | null): Record<string, Suggestion> {
+export function suggestFromClinical(
+  ageAtInclusion: number | null, clinical: ClinicalSnapshot | null, eligibility?: { inc_pediatric_transition?: boolean | null } | null,
+): Record<string, Suggestion> {
   const out: Record<string, Suggestion> = {};
   const put = (id: string, value: string | null, from: string) => { if (value !== null) out[id] = { value, from }; };
 
   if (ageAtInclusion !== null) {
     put('age', ageAtInclusion < 18 ? 'lt18' : ageAtInclusion <= 50 ? '18_50' : 'gt50', `Edad en la inclusión: ${ageAtInclusion} años (no se dispone de la fecha de nacimiento)`);
+  }
+  // Transición pediátrico-adulto: ÚNICA fuente = la evaluación de elegibilidad (criterios ampliados, si están activos); aquí solo se propone.
+  if (eligibility && eligibility.inc_pediatric_transition !== null && eligibility.inc_pediatric_transition !== undefined) {
+    put('transition', eligibility.inc_pediatric_transition ? 'yes' : 'no', 'Evaluación de elegibilidad: transición asistencial pediátrico-adulto');
   }
   if (!clinical) return out;
 

@@ -168,3 +168,15 @@ aparecerían como «pendiente de recalcular» (nunca se calcula un total en el n
 Exportación: `coamo-q-export-3` (`vprn_total`, `vpro_total`, `*_scoring_version`); exportación de investigación: `vprn_total_v0/vf`,
 `vpro_total_v0/vf`, cambios VF − V0 y columna `puntos` en `cuestionarios_items`.
 Los registros previos de VERITAS-Pro «no aplicable» con motivo `source_document_unavailable` siguen siendo válidos: revisar si deben reabrirse.
+
+## Actualización 09/12/2026
+
+- **Texto de interpretación de VERITAS-PRN/PRO (definitivo, en todas las capas):** «Rango: 24–120 puntos. Una mayor puntuación indica una menor
+  adherencia al tratamiento.» Fuente única: `VERITAS_INTERPRETATION_TEXT` (`src/domain/questionnaires/instruments.ts`). Cambio solo de texto:
+  los algoritmos de puntuación (ítems invertidos, 24–120, sin imputación) no se han modificado y siguen cubiertos por
+  `questionnaireScoring`, `questionnaireIntegrity` y `veritasInterpretation`.
+- **Dependencia VERITAS ↔ régimen:** al retirar «régimen de tratamiento» del formulario clínico, el contexto de tratamiento se
+  obtiene del dato clínico histórico y, si falta, de la respuesta `prophylaxis` de la estratificación más reciente.
+- **EQ-5D-3L en papel:** versión 3L (no 5L). No se genera ni redistribuye texto protegido. Infraestructura lista
+  (`EQ5D3L_OFFICIAL_PAPER` en `src/constants/documents.ts`); el enlace de descarga solo aparece cuando `available: true` y el
+  PDF oficial existe en `public/documents/`. **Hoy no existe documento autorizado: BLOQUEADO POR DOCUMENTACIÓN.**

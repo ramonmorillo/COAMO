@@ -163,6 +163,6 @@ export function validatePlannedDate(planned: string | null | undefined, visitDat
 export function validatePerformedDate(performed: string | null | undefined, today: string): string[] {
   if (!performed) return ['Indique la fecha en que se realizó la actuación.'];
   if (!/^\d{4}-\d{2}-\d{2}$/.test(performed)) return ['Fecha de realización no válida.'];
-  if (performed > today) return ['La fecha de realización no puede ser futura: si aún no se ha hecho, use «Prever».'];
+  if (performed > today) return ['La fecha de realización no puede ser futura: si aún no se ha hecho, use «Planificar».'];
   return [];
 }

@@ -6,7 +6,7 @@
 //   · La dirección (si mejorar es subir o bajar) se declara; no hay umbrales de relevancia clínica.
 
 import type { QuestionnaireAdministration } from './administration';
-import { INSTRUMENTS, type InstrumentCode } from './instruments';
+import { INSTRUMENTS, VERITAS_INTERPRETATION_TEXT, type InstrumentCode } from './instruments';
 import { evasafDescriptiveSum, type Responses } from './scoring';
 
 export type SeriesSpec = {
@@ -29,8 +29,8 @@ export const SERIES_SPECS: SeriesSpec[] = [
   { code: 'EQ5D3L', label: 'EQ-5D-3L EVA', min: 0, max: 100, decimals: 0, higherIsBetter: true, directionText: 'Mayor = mejor salud percibida', value: score('vas') },
   { code: 'EVASAF', label: 'EVASAF suma descriptiva', min: 10, max: 50, decimals: 0, higherIsBetter: true, directionText: 'Mayor = mejor atención farmacéutica percibida',
     caveat: 'Suma descriptiva, no validada; sin puntos de corte.', value: (a) => evasafDescriptiveSum(a.responses as Responses) },
-  { code: 'VERITAS_PRN', label: 'VERITAS-PRN total', min: 24, max: 120, decimals: 0, higherIsBetter: false, directionText: 'Menor = mayor adherencia', value: score('total') },
-  { code: 'VERITAS_PRO', label: 'VERITAS-Pro total', min: 24, max: 120, decimals: 0, higherIsBetter: false, directionText: 'Menor = mayor adherencia', value: score('total') },
+  { code: 'VERITAS_PRN', label: 'VERITAS-PRN total', min: 24, max: 120, decimals: 0, higherIsBetter: false, directionText: VERITAS_INTERPRETATION_TEXT, value: score('total') },
+  { code: 'VERITAS_PRO', label: 'VERITAS-Pro total', min: 24, max: 120, decimals: 0, higherIsBetter: false, directionText: VERITAS_INTERPRETATION_TEXT, value: score('total') },
 ];
 
 export type VisitInfo = { id: string; visit_date: string; label: string };

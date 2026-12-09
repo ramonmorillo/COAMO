@@ -2,6 +2,7 @@
 // el ámbito: investigadores, pacientes de sus centros; coordinación, todos los centros COAMO.
 // Nada clínico se guarda en el navegador: los borradores se guardan en la BD (estado «en curso»).
 
+import { regimenFromStratificationAnswers } from '../domain/stratification';
 import { supabase } from '../lib/supabase';
 import type { DraftState, QuestionnaireAdministration } from '../domain/questionnaires/administration';
 import { buildAdministrationPayload } from '../domain/questionnaires/administration';
@@ -137,7 +138,12 @@ export async function loadStudyQuestionnaireData(): Promise<Result<{
   };
 }
 
-/** Régimen y tipo de tratamiento registrados en la visita (para la aplicabilidad orientativa de VERITAS). */
+/**
+ * Régimen y tipo de tratamiento para la aplicabilidad orientativa de VERITAS (PRN = a demanda; Pro = profilaxis).
+ * Desde el 09/12/2026 el formulario clínico ya no recoge el régimen (variable retirada, columna conservada): la fuente
+ * vigente es la pregunta «Tratamiento profiláctico» de la estratificación CMO de la misma visita o, si no existe, de la
+ * más reciente anterior del paciente. El dato clínico histórico, si existe, tiene prioridad (no se pierde información).
+ */
 export async function getTreatmentContext(visitId: string): Promise<Result<{ treatment_regimen: string | null; treatment_type: string | null } | null>> {
   if (!supabase) return notConfigured(null);
   const { data, error } = await supabase
@@ -145,5 +151,23 @@ export async function getTreatmentContext(visitId: string): Promise<Result<{ tre
     .select('treatment_regimen,treatment_type')
     .eq('visit_id', visitId)
     .maybeSingle();
-  return { data: (data as { treatment_regimen: string | null; treatment_type: string | null } | null) ?? null, error: error?.message ?? null };
+  const clinical = (data as { treatment_regimen: string | null; treatment_type: string | null } | null) ?? null;
+  if (error || clinical?.treatment_regimen) return { data: clinical, error: error?.message ?? null };
+
+  const visit = await supabase.from('coag_visits').select('patient_id,visit_date').eq('id', visitId).maybeSingle();
+  const patientId = (visit.data as { patient_id: string; visit_date: string } | null)?.patient_id;
+  const visitDate = (visit.data as { patient_id: string; visit_date: string } | null)?.visit_date;
+  if (!patientId || !visitDate) return { data: clinical, error: null };
+  const strat = await supabase
+    .from('coag_stratifications')
+    .select('answers,coag_visits!inner(patient_id,visit_date)')
+    .eq('coag_visits.patient_id', patientId);
+  type Row = { answers: Record<string, string>; coag_visits: { visit_date: string } | Array<{ visit_date: string }> };
+  const dated = ((strat.data as Row[] | null) ?? [])
+    .map((r) => ({ answers: r.answers, date: (Array.isArray(r.coag_visits) ? r.coag_visits[0] : r.coag_visits)?.visit_date ?? '' }))
+    .filter((r) => r.date !== '' && r.date <= visitDate)
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const answers = dated[0]?.answers ?? null;
+  const regimen = regimenFromStratificationAnswers(answers);
+  return { data: { treatment_regimen: regimen, treatment_type: clinical?.treatment_type ?? null }, error: null };
 }

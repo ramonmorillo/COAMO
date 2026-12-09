@@ -7,13 +7,15 @@ import { LoadingState } from '../components/ui/LoadingState';
 import { Notice } from '../components/ui/Notice';
 import { PageHeader } from '../components/ui/PageHeader';
 import {
-  CLINICAL_SECTIONS, buildClinicalPayload, dispensingPercentage, fieldApplies, preservedHistoricValues,
+  CLINICAL_SECTIONS, buildClinicalPayload, dispensingPercentage, fieldOffered, formatClinicalValue, preservedHistoricValues, retiredHistoricValues,
   type ClinicalField, type ClinicalValues,
 } from '../domain/clinicalSchema';
 import { DIAGNOSIS_LABEL, VISIT_TYPE_LABEL, formatDate } from '../domain/study';
 import {
-  getClinicalAssessment, getPatient, getVisit, saveClinicalAssessment, type Patient, type Visit,
+  clinicalPendingColumnsAvailable, getClinicalAssessment, getPatient, getVisit, saveClinicalAssessment, type Patient, type Visit,
 } from '../services/patientService';
+
+const ALL_PENDING = CLINICAL_SECTIONS.flatMap((sec) => sec.fields).filter((f) => f.pendingMigration).map((f) => f.key);
 
 export function ClinicalAssessmentPage() {
   const { visitId = '' } = useParams();
@@ -23,6 +25,7 @@ export function ClinicalAssessmentPage() {
   const [patient, setPatient] = useState<Patient | null>(null);
   const [values, setValues] = useState<ClinicalValues>({});
   const [exists, setExists] = useState(false);
+  const [newColumns, setNewColumns] = useState(true);
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState<{ tone: 'success' | 'danger'; text: string; details?: string[] } | null>(null);
 
@@ -34,7 +37,8 @@ export function ClinicalAssessmentPage() {
         setLoading(false);
         return;
       }
-      const [p, ca] = await Promise.all([getPatient(v.data.patient_id), getClinicalAssessment(visitId)]);
+      const [p, ca, cols] = await Promise.all([getPatient(v.data.patient_id), getClinicalAssessment(visitId), clinicalPendingColumnsAvailable()]);
+      setNewColumns(cols);
       setVisit(v.data);
       setPatient(p.data);
       setValues(ca.data ?? {});
@@ -50,6 +54,7 @@ export function ClinicalAssessmentPage() {
     return <ErrorState title="Visita no válida" message="Los datos clínicos del protocolo se registran en las visitas basal y final." />;
   }
 
+  const offered = (f: ClinicalField) => fieldOffered(f, patient.diagnosis) && (newColumns || !f.pendingMigration);
   const set = (key: string, value: string | number | boolean | null) => setValues((current) => ({ ...current, [key]: value }));
   const pct = dispensingPercentage(
     values.dispensations_collected === '' || values.dispensations_collected == null ? null : Number(values.dispensations_collected),
@@ -59,6 +64,8 @@ export function ClinicalAssessmentPage() {
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const { payload, errors } = buildClinicalPayload(values, patient.diagnosis);
+    // Columnas aún no creadas en la BD (migración pendiente): nunca se envían; el campo tampoco se ofrece.
+    if (!newColumns) for (const f of ALL_PENDING) delete payload[f];
     if (errors.length > 0) {
       setResult({ tone: 'danger', text: 'Revisa estos campos antes de guardar:', details: errors });
       return;
@@ -75,6 +82,8 @@ export function ClinicalAssessmentPage() {
     if (refreshed.data) setValues(refreshed.data);
     setResult({ tone: 'success', text: 'Datos clínicos guardados.' });
   };
+
+  const retired = retiredHistoricValues(values);
 
   const renderField = (field: ClinicalField) => {
     const value = values[field.key];
@@ -117,12 +126,18 @@ export function ClinicalAssessmentPage() {
       <PageHeader
         eyebrow={`${patient.study_code} · ${DIAGNOSIS_LABEL[patient.diagnosis]}`}
         title={`Datos clínicos · ${VISIT_TYPE_LABEL[visit.visit_type]}`}
-        description={`Visita del ${formatDate(visit.visit_date)}. Variables del protocolo COAMO (pp. 10-12). Deja vacío lo que no conste: no se interpreta como «No».`}
+        description={`Visita del ${formatDate(visit.visit_date)}. Solo se muestran las variables aplicables a ${DIAGNOSIS_LABEL[patient.diagnosis]}. «Sin registrar» no se interpreta como «No»; las variables que no corresponden al diagnóstico no se piden ni cuentan como datos ausentes.`}
         actions={<Link className="button-link button-secondary" to={`/patients/${patient.id}`}>Volver a la ficha</Link>}
       />
       <form className="page-stack" onSubmit={submit}>
+        {!newColumns && patient.diagnosis === 'EVW' ? (
+          <Notice tone="warning" title="Variables de EVW pendientes de activar">
+            «Sangrados mucocutáneos» y «Anemia / ferropenia» requieren la migración 20261209120000_coag_clinical_vwd_variables en la base de datos
+            (ver <code>db/pending/</code>). Hasta entonces no se ofrecen; el resto del formulario funciona con normalidad.
+          </Notice>
+        ) : null}
         {CLINICAL_SECTIONS.map((section) => {
-          const fields = section.fields.filter((f) => fieldApplies(f, patient.diagnosis));
+          const fields = section.fields.filter(offered);
           const historic = preservedHistoricValues(values, patient.diagnosis).filter((h) => section.fields.includes(h.field));
           if (fields.length === 0 && historic.length === 0) return null;
           return (
@@ -156,6 +171,20 @@ export function ClinicalAssessmentPage() {
             {result.text}
             {result.details ? <ul className="coamo-gap-list">{result.details.map((d) => <li key={d}>{d}</li>)}</ul> : null}
           </Notice>
+        ) : null}
+        {retired.length > 0 ? (
+          <section className="card" aria-labelledby="sec-retired">
+            <details>
+              <summary><h2 id="sec-retired" style={{ display: 'inline' }}>Datos históricos de variables retiradas del formulario ({retired.length})</h2></summary>
+              <p className="help-text">
+                Estas variables ya no se recogen (simplificación del 09/12/2026). El valor registrado se conserva sin cambios, no se puede editar aquí
+                y se incluye en la exportación histórica completa.
+              </p>
+              <ul className="coamo-gap-list">
+                {retired.map((h) => <li key={h.field.key}>{h.field.label}: {formatClinicalValue(h.field, h.value)}</li>)}
+              </ul>
+            </details>
+          </section>
         ) : null}
         <div className="form-actions">
           <button type="submit" disabled={saving}>{saving ? 'Guardando...' : 'Guardar datos clínicos'}</button>

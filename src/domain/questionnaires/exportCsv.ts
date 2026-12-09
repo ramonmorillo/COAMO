@@ -6,7 +6,7 @@
 // Ausentes: celda vacía siempre; el motivo se lee en las columnas *_status y *_reason. Nunca -999 ni 0.
 // Sin texto libre (los detalles de «otro motivo» no se exportan) ni UUID de producción.
 
-import { INSTRUMENTS, instrumentItems, type InstrumentCode } from './instruments';
+import { INSTRUMENTS, VERITAS_INTERPRETATION_TEXT, instrumentItems, type InstrumentCode } from './instruments';
 import type { QuestionnaireAdministration, StudyVisit } from './administration';
 import type { Eq5dScores, IexpacScores } from './scoring';
 
@@ -70,7 +70,7 @@ function adminColumns(code: InstrumentCode): Column[] {
   }
   if (code === 'VERITAS_PRN' || code === 'VERITAS_PRO') {
     cols.push(
-      { name: `${p}_total`, label: `${def.shortName}: puntuación total (solo si 24 ítems; menor = mayor adherencia)`, type: 'integer', values: '24-120', source: def.scoringSource ?? def.source },
+      { name: `${p}_total`, label: `${def.shortName}: puntuación total (solo si 24 ítems). ${VERITAS_INTERPRETATION_TEXT}`, type: 'integer', values: '24-120', source: def.scoringSource ?? def.source },
       { name: `${p}_scoring_version`, label: `${def.shortName}: versión del algoritmo de puntuación`, type: 'text', values: 'coamo-q-2', source: 'COAMO' },
     );
   }

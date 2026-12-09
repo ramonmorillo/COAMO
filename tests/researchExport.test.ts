@@ -458,4 +458,27 @@ describe('Exportación completa (fase 8.3): reimportación, relaciones y ausenci
     } };
     await expect(runResearchExport(denied, options(STANDARD_DIALECT))).rejects.toThrow(/permission denied/);
   });
+
+  it('BD sin la migración de variables EVW: la lectura de respaldo NO trae esas columnas y se exportan vacías (no ausentes)', async () => {
+    const base = memorySource(data);
+    const pending = ['mucocutaneous_bleeding', 'anemia_iron_deficiency'];
+    const legacy = {
+      count: base.count,
+      async page(request: Parameters<typeof base.page>[0], from: number, to: number) {
+        if (request.table === 'coag_clinical_assessments') {
+          if (request.columns.includes('mucocutaneous_bleeding')) throw new MissingColumnError('column coag_clinical_assessments.mucocutaneous_bleeding does not exist');
+          const rows = (await base.page(request, from, to)) as Record<string, unknown>[];
+          return rows.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !pending.includes(k))));
+        }
+        return base.page(request, from, to);
+      },
+    };
+    const bundle = await runResearchExport(legacy, options(STANDARD_DIALECT));
+    expect(bundle.manifest.warnings.join(' ')).toMatch(/migración pendiente/);
+    const files = new Map(readZip(bundle.zip).map((e) => [e.path, e.data]));
+    const [header, ...rows] = parseCsv(new TextDecoder().decode(files.get('raw/datos_clinicos.csv')!), ',');
+    expect(header).toEqual(expect.arrayContaining(pending));
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((r) => pending.every((c) => r[header.indexOf(c)] === ''))).toBe(true);
+  });
 });

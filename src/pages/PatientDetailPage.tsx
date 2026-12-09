@@ -10,9 +10,10 @@ import { StatusBadge } from '../components/ui/StatusBadge';
 import {
   DIAGNOSIS_LABEL, EXCLUSION_CRITERIA, INCLUSION_CRITERIA, MODALITY_LABEL, QUESTIONNAIRE_SUPPORT_LABEL, REASONS_FOR,
   SEX_LABEL, STATUS_LABEL, STATUS_REASON_LABEL, STATUS_TONE, VISIT_STATUS_LABEL, VISIT_TYPE_LABEL,
-  daysBetween, formatDate, inclusionGaps, todayIso,
+  ageCriterion, daysBetween, eligibilityVersionLabel, formatDate, inclusionGaps, todayIso,
   type InclusionRecord, type Modality, type QuestionnaireSupport, type StatusReason, type VisitStatus, type VisitType,
 } from '../domain/study';
+import { ACTIVE_ELIGIBILITY_VERSION } from '../domain/stratificationModel';
 import type { CoamoCenter } from '../services/centerDisplay';
 import { listVisibleCenters } from '../services/coamoDataService';
 import {
@@ -130,7 +131,8 @@ function InclusionCard({ patient, initial, onChanged }: { patient: Patient; init
 
   return (
     <section className="card" aria-labelledby="inclusion-title">
-      <h2 id="inclusion-title">Elegibilidad y consentimiento <span className="coamo-source">Protocolo p. 9</span></h2>
+      <h2 id="inclusion-title">Elegibilidad y consentimiento <span className="coamo-source">Protocolo p. 9 · criterios {ACTIVE_ELIGIBILITY_VERSION}</span></h2>
+      <p className="help-text">{eligibilityVersionLabel()}{record.eligibility_criteria_version ? ` · evaluada con ${record.eligibility_criteria_version}` : ''}</p>
       {!editable ? (
         <Notice tone="info">Evaluación cerrada al cambiar el estado del paciente. Las correcciones las realiza la coordinación.</Notice>
       ) : null}
@@ -142,6 +144,21 @@ function InclusionCard({ patient, initial, onChanged }: { patient: Patient; init
               onChange={(v) => set(c.key, v as never)} disabled={!editable} yesLabel="Cumple" noLabel="No cumple" />
           ))}
         </div>
+        {ACTIVE_ELIGIBILITY_VERSION === 'ELIG-v2-transition' && patient.age_at_inclusion !== null && patient.age_at_inclusion < 18 ? (
+          <div className="coamo-criteria">
+            <Notice tone="info" title="Menor de 18 años: criterio de edad ampliado">
+              El cumplimiento del criterio de edad no implica cumplir el resto de criterios. El consentimiento de adultos no es aplicable a menores.
+            </Notice>
+            <YesNoField name="inc_pediatric_transition" label="En proceso de transición asistencial del régimen pediátrico al adulto (documentada)"
+              value={record.inc_pediatric_transition ?? null} onChange={(v) => set('inc_pediatric_transition', v)} disabled={!editable}
+              hint="Es la única fuente de la transición: la estratificación CMO la propone desde aquí." />
+            <YesNoField name="minor_consent_documented" label="Consentimiento específico para menores documentado"
+              value={record.minor_consent_documented ?? null} onChange={(v) => set('minor_consent_documented', v)} disabled={!editable} yesLabel="Documentado" noLabel="No documentado" />
+            {ageCriterion(patient.age_at_inclusion, record.inc_pediatric_transition) === 'pending' ? (
+              <Notice tone="warning">Información de transición no registrada: evaluación pendiente.</Notice>
+            ) : null}
+          </div>
+        ) : null}
         <p className="form-block-title">Criterios de exclusión (no debe darse ninguno)</p>
         <div className="coamo-criteria">
           {EXCLUSION_CRITERIA.map((c) => (

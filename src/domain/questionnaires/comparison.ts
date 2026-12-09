@@ -3,7 +3,7 @@
 //     EQ-5D) y solo con ambos completos. Δ = VF − V0.
 //   · Ítems ordinales (dimensiones EQ-5D, EVASAF): solo dirección del cambio según el sentido
 //     documentado de la escala; nunca se promedian ni se suman.
-//   · VERITAS-PRN y VERITAS-Pro: total 24-120 (menor = más adherencia; documentos de puntuación del IP,
+//   · VERITAS-PRN y VERITAS-Pro: total 24–120 (mayor puntuación = menor adherencia; documentos de puntuación del IP,
 //     03/11/2026) con Δ solo si ambos totales existen; dirección por ítem según la puntuación recodificada.
 //   · Sin umbrales de mejoría/empeoramiento clínico.
 //   · Cambio de modalidad o versión entre V0 y VF: se avisa expresamente.

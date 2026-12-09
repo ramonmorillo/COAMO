@@ -12,7 +12,8 @@ import {
   type ClinicalSnapshot, type Dimension, type Eq5dContext, type Priority, type StratAnswers, type Suggestion,
 } from '../domain/stratification';
 import { DIAGNOSIS_LABEL, VISIT_TYPE_LABEL, formatDate } from '../domain/study';
-import { getClinicalAssessment, getPatient, getVisit, listVisits, type Patient, type Visit } from '../services/patientService';
+import { ACTIVE_ELIGIBILITY_VERSION } from '../domain/stratificationModel';
+import { getClinicalAssessment, getInclusion, getPatient, getVisit, listVisits, type Patient, type Visit } from '../services/patientService';
 import {
   buildStratificationPayload, createStratification, getStratification, updateStratification, type StratificationRecord,
 } from '../services/stratificationService';
@@ -72,7 +73,9 @@ export function StratificationPage() {
       const eq5d: Eq5dContext = eqAdmin
         ? { date: eqAdmin.administration_date, profile: (eqAdmin.scores as { profile?: string | null }).profile ?? null, vas: (eqAdmin.scores as { vas?: number | null }).vas ?? null }
         : null;
-      const s = suggestFromClinical(p.data?.age_at_inclusion ?? null, snapshot);
+      // La transición se propone desde la elegibilidad (única fuente) solo si rigen los criterios ampliados.
+      const incl = ACTIVE_ELIGIBILITY_VERSION === 'ELIG-v2-transition' ? await getInclusion(v.data.patient_id) : null;
+      const s = suggestFromClinical(p.data?.age_at_inclusion ?? null, snapshot, incl?.data ?? null);
       setVisit(v.data);
       setPatient(p.data);
       setClinicalFrom(from);

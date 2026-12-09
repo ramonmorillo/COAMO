@@ -11,7 +11,7 @@ import {
   type QuestionnaireAdministration, type StudyVisit,
 } from '../domain/questionnaires/administration';
 import { CHANGE_LABEL, compareInstrument, type InstrumentComparison } from '../domain/questionnaires/comparison';
-import { ADMINISTRATION_MODE_LABEL, INSTRUMENTS, INSTRUMENT_CODES, type InstrumentCode } from '../domain/questionnaires/instruments';
+import { ADMINISTRATION_MODE_LABEL, INSTRUMENTS, INSTRUMENT_CODES, VERITAS_INTERPRETATION_TEXT, type InstrumentCode } from '../domain/questionnaires/instruments';
 import { formatScore, isComplete, veritasItemScore } from '../domain/questionnaires/scoring';
 import { DIAGNOSIS_LABEL, formatDate, todayIso } from '../domain/study';
 import { listAdministrationsForVisits } from '../services/questionnaireService';
@@ -88,8 +88,8 @@ export function QuestionnaireEvolutionPage() {
     numericRow('Cuestionarios', 'EQ-5D-3L EVA (0-100; mayor = mejor salud percibida)', metricOf('EQ5D3L', 'vas')?.v0 ?? null, metricOf('EQ5D3L', 'vas')?.vf ?? null, { higherIsBetter: true }),
     categoricalRow('Cuestionarios', 'EQ-5D-3L perfil (5 dígitos)', profile(find('V0', 'EQ5D3L')), profile(find('VF', 'EQ5D3L'))),
     numericRow('Cuestionarios', 'EVASAF suma descriptiva (10-50; mayor = mejor atención percibida; no validada)', metricOf('EVASAF', 'descriptive_sum')?.v0 ?? null, metricOf('EVASAF', 'descriptive_sum')?.vf ?? null, { higherIsBetter: true }),
-    numericRow('Cuestionarios', 'VERITAS-PRN total (24-120; menor = mayor adherencia)', metricOf('VERITAS_PRN', 'total')?.v0 ?? null, metricOf('VERITAS_PRN', 'total')?.vf ?? null, { higherIsBetter: false }),
-    numericRow('Cuestionarios', 'VERITAS-Pro total (24-120; menor = mayor adherencia)', metricOf('VERITAS_PRO', 'total')?.v0 ?? null, metricOf('VERITAS_PRO', 'total')?.vf ?? null, { higherIsBetter: false }),
+    numericRow('Cuestionarios', `VERITAS-PRN total. ${VERITAS_INTERPRETATION_TEXT}`, metricOf('VERITAS_PRN', 'total')?.v0 ?? null, metricOf('VERITAS_PRN', 'total')?.vf ?? null, { higherIsBetter: false }),
+    numericRow('Cuestionarios', `VERITAS-Pro total. ${VERITAS_INTERPRETATION_TEXT}`, metricOf('VERITAS_PRO', 'total')?.v0 ?? null, metricOf('VERITAS_PRO', 'total')?.vf ?? null, { higherIsBetter: false }),
   ];
   const longitudinal: LongitudinalRow[] = [...stratificationRows(strataAt('V0'), strataAt('VF')), ...qRows, ...clinicalRows(clinical.V0 ?? null, clinical.VF ?? null)];
   const iexpac = comparisons[0].cmp.metrics.find((m) => m.key === 'global')!;

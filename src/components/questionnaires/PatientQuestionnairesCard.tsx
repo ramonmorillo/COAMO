@@ -5,11 +5,11 @@ import {
   effectiveStatus, REASON_LABEL, STATUS_LABEL, STATUS_TONE, studyVisitOf, VISIT_LABEL,
   type QuestionnaireAdministration, type StudyVisit,
 } from '../../domain/questionnaires/administration';
-import { INSTRUMENTS, INSTRUMENT_CODES, type InstrumentCode } from '../../domain/questionnaires/instruments';
+import { INSTRUMENTS, INSTRUMENT_CODES, VERITAS_INTERPRETATION_TEXT, type InstrumentCode } from '../../domain/questionnaires/instruments';
 import type { IexpacScores, VeritasScores } from '../../domain/questionnaires/scoring';
 import { formatScore } from '../../domain/questionnaires/scoring';
 import { formatDate } from '../../domain/study';
-import { INSTRUMENT_LIBRARY } from '../../constants/documents';
+import { INSTRUMENT_LIBRARY, officialPaperUrl } from '../../constants/documents';
 import { listAdministrationsForVisits } from '../../services/questionnaireService';
 import type { Visit } from '../../services/patientService';
 import { Notice } from '../ui/Notice';
@@ -56,7 +56,7 @@ export function PatientQuestionnairesCard({ patientId, studyCode, visits }: Prop
       <div className="coamo-q-cell">
         <StatusBadge tone={STATUS_TONE[status]} dot>{STATUS_LABEL[status]}</StatusBadge>
         {iexpac ? <span className="coamo-q-cell-detail">{iexpac.complete ? `Global ${formatScore(iexpac.global_0_10)}` : 'Incompleto: sin global'}</span> : null}
-        {veritas ? <span className="coamo-q-cell-detail">{typeof veritas.total === 'number' ? `Total ${veritas.total} (24-120; menor = más adherencia)` : veritas.complete ? 'Total pendiente de recalcular' : 'Incompleto: sin total'}</span> : null}
+        {veritas ? <span className="coamo-q-cell-detail">{typeof veritas.total === 'number' ? `Total ${veritas.total}. ${VERITAS_INTERPRETATION_TEXT}` : veritas.complete ? 'Total pendiente de recalcular' : 'Incompleto: sin total'}</span> : null}
         {admin?.status_reason_code ? <span className="coamo-q-cell-detail">{REASON_LABEL[admin.status_reason_code]}</span> : null}
         {admin?.administration_date ? <span className="coamo-q-cell-detail">{formatDate(admin.administration_date)}</span> : null}
         <Link to={`/visits/${visit.id}/questionnaires/${code}`} aria-label={`${INSTRUMENTS[code].shortName} en ${VISIT_LABEL[moment]}`}>
@@ -69,6 +69,15 @@ export function PatientQuestionnairesCard({ patientId, studyCode, visits }: Prop
             Hoja en papel (PDF)
           </Link>
         ) : null}
+        {(() => {
+          const lib = INSTRUMENT_LIBRARY.find((e) => e.code === code);
+          const url = !lib?.printable && (status === 'pending' || status === 'in_progress') ? officialPaperUrl(lib?.officialPaper) : null;
+          return url ? (
+            <a className="coamo-q-cell-detail" href={url} download aria-label={`Descargar documento oficial en papel de ${INSTRUMENTS[code].shortName}`}>
+              Documento oficial en papel (PDF)
+            </a>
+          ) : null;
+        })()}
       </div>
     );
   };

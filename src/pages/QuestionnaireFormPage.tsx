@@ -14,6 +14,7 @@ import { COMMENTS_MAX_LENGTH,
 import {
   ADMINISTRATION_MODE_LABEL, EQ5D_VAS_SCALE, EQ5D_VAS_TEXT, INSTRUMENTS, INSTRUMENT_CODES, optionsFor,
   type AdministrationMode, type InstrumentCode, type QuestionnaireItem,
+  VERITAS_INTERPRETATION_TEXT,
 } from '../domain/questionnaires/instruments';
 import { computeScores, formatScore, isComplete, progress, type Eq5dScores, type IexpacScores, type VeritasScores, evasafDescriptiveSum } from '../domain/questionnaires/scoring';
 import { DIAGNOSIS_LABEL, formatDate, todayIso } from '../domain/study';
@@ -312,7 +313,7 @@ function QuestionnaireForm({ visitId, instrument }: { visitId: string; instrumen
             ) : null}
             {veritas ? (
               veritas.total !== null
-                ? <>{def.shortName} total (24-120; menor = mayor adherencia): <strong>{veritas.total}</strong>. Sin puntos de corte documentados.</>
+                ? <>{def.shortName} total: <strong>{veritas.total}</strong>. {VERITAS_INTERPRETATION_TEXT} Sin puntos de corte documentados.</>
                 : <>{def.shortName} total: no calculable ({veritas.items_answered}/24 ítems respondidos; no se imputan ausentes).</>
             ) : null}
             {code === 'EVASAF' ? (() => {

@@ -8,6 +8,14 @@ se dejan aquí, **probadas pero sin aplicar**, para trasladarlas allí.
 |---|---|---|---|
 | `20261122120000_coag_interventions_planning.sql` | `public.coag_interventions` (+2 columnas, 2 índices, permisos de columna); `coag_private.enforce_intervention()` | Aditiva, idempotente | Probada en PostgreSQL 16 local (24 aserciones). **No aplicada** |
 | `20261122120000_coag_interventions_planning.down.sql` | Reversión | Destructiva solo para lo añadido | Ejecutada en la batería local |
+| `20261209120000_coag_clinical_vwd_variables.sql` (+`.down`) | `coag_clinical_assessments` (+2 columnas booleanas EVW, permisos); `enforce_clinical_assessment()` | Aditiva | Probada sobre el esquema canónico. **No aplicada** |
+| `20261209121000_coag_eligibility_transition.sql` (+`.down`) | `coag_inclusions` (+3 columnas); `coag_private.coag_config`, `eligibility_extended_enabled()`, `inclusion_ready()`, trigger de versión de criterios | Aditiva; **bandera apagada por defecto** | Probada con bandera apagada y encendida. **No aplicada. No activa** |
+| `20261209122000_coag_strat_model_versions.sql` (+`.down`) | `strat_model_active/strat_spec_v/strat_priority_v/stratification_result_v`; `enforce_stratification()` versionada | Aditiva; v2.0 sigue activa, v2.1 preparada | Probada (equivalencia v2.0, v2.1, conservación de versión). **No aplicada** |
+
+**Activación (decisión del IP 09/12/2026):** `activation/20261209123000_coag_activate_extended_eligibility_and_cmo_v21.sql` (+`.down`) pone la bandera en `on` y `strat_model_active()` = v2.1. Se aplica tras las tres anteriores y antes de publicar el frontend activado. COAMO y DERMAPEX son proyectos distintos que comparten Supabase: estas migraciones solo tocan objetos `coag_*`.
+
+Orden de aplicación: las tres de `20261209…` en orden de nombre (son independientes entre sí). El frontend degrada sin ellas
+(sondeo de columnas, aviso en el formulario EVW, criterios ampliados no escritos, exportación con `fallbackColumns`).
 
 ## Pruebas
 
@@ -19,6 +27,16 @@ Crea un clúster PostgreSQL efímero, carga `tests/stub_schema.sql` (reconstrucc
 partir de los metadatos de producción consultados en solo lectura el 22/11/2026; no sustituye a `scripts/test-db.sh` de
 DERMAPEX), comprueba que los registros previos no cambian, aplica la migración dos veces (idempotencia) y ejecuta la
 secuencia de trazabilidad de la fase 5.4.
+
+### Prueba sobre el esquema canónico real (migraciones 20261209…)
+
+```bash
+DERMAPEX_DIR=/ruta/a/ramonmorillo/dermapex bash db/pending/tests/run_canonical.sh
+```
+
+PostgreSQL 16 efímero local → stubs + todas las migraciones canónicas + las pendientes → batería canónica completa de
+DERMAPEX/COAMO (regresión) → pruebas propias (`tests/canonical/*.sql`, cada una con rollback) → `.down` en orden inverso,
+comprobación del esquema y reaplicación. No toca ninguna base real ni usa datos de pacientes.
 
 ## Procedimiento de paso a producción (requiere autorización expresa)
 

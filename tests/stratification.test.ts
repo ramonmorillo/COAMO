@@ -4,9 +4,15 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  STRAT_VARIABLES, applicableVariables, computeStratification, contextNotes, finalPriority, priorityForScore, suggestFromClinical,
+  STRAT_VARIABLES, applicableVariables as applicableVariablesIn, computeStratification as computeStratificationIn, contextNotes, finalPriority, priorityForScore, suggestFromClinical,
   type StratAnswers,
 } from '../src/domain/stratification';
+
+// Esta batería verifica el modelo SEFH v2.0 tal como se transcribió (histórico, con calidad de vida): se fija esa versión
+// explícitamente porque la versión activa pasó a v2.1 (09/12/2026). La v2.1 se prueba en stratificationVersions.test.ts.
+const V20 = 'CMO-COAG-SEFH-v2.0';
+const computeStratification = (dx: Parameters<typeof computeStratificationIn>[0], a: StratAnswers) => computeStratificationIn(dx, a, V20);
+const applicableVariables = (dx: Parameters<typeof applicableVariablesIn>[0]) => applicableVariablesIn(dx, V20);
 import { buildStratificationPayload } from '../src/services/stratificationService';
 
 const maxOf = (id: string) => Math.max(...STRAT_VARIABLES.find((v) => v.id === id)!.options.map((o) => o.points));
@@ -252,7 +258,7 @@ describe('versionado del algoritmo', () => {
     const { STRATIFICATION_RULES, STRATIFICATION_MODEL_VERSION, PRIORITY_1_CUTOFF, PRIORITY_2_CUTOFF } = await import('../src/domain/stratification');
     const rules = STRATIFICATION_RULES[STRATIFICATION_MODEL_VERSION];
     expect(rules.cutoffs).toEqual({ priority1_min: PRIORITY_1_CUTOFF, priority2_min: PRIORITY_2_CUTOFF });
-    expect(rules.theoretical_max).toBe(applicableVariables('HA').reduce((t, v) => t + maxOf(v.id), 0));
+    expect(rules.theoretical_max).toBe(applicableVariablesIn('HA').reduce((t, v) => t + maxOf(v.id), 0));
     expect(rules.outside_pretest.every((id) => STRAT_VARIABLES.some((v) => v.id === id && v.outsidePretest))).toBe(true);
   });
 });
