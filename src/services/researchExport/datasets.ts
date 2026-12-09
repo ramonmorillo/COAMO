@@ -398,7 +398,8 @@ export function buildDatasets(raw: RawData, todayIso: string): BuildResult {
         BMI_FIELD('bmi'),
         updatedAt('coag_clinical_assessments'),
       ],
-      rows: raw.clinical,
+      // Con la lectura de respaldo (BD sin la migración EVW) las columnas pendientes no llegan: se exportan vacías, nunca ausentes.
+      rows: raw.clinical.map((r) => ({ ...Object.fromEntries(ALL_CLINICAL_FIELDS.filter((f) => f.pendingMigration).map((f) => [f.key, null])), ...r })),
     },
     {
       id: 'cuestionarios_registros', folder: 'raw', title: 'Cuestionarios (registro original)', grain: 'Un instrumento administrado en una visita', key: ['id'],
