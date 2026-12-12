@@ -36,11 +36,20 @@ type BaseField = {
   pendingMigration?: string;
 };
 
-export const CLINICAL_SCHEMA_VERSION = 'coamo-clinical-2';
+export const CLINICAL_SCHEMA_VERSION = 'coamo-clinical-3';
 export const CLINICAL_SCHEMA_HISTORY: Array<{ version: string; from: string; description: string }> = [
   { version: 'coamo-clinical-1', from: '2026-10-07', description: 'Transcripción del CRD del protocolo (pp. 10-12): 7 secciones, 47 variables; formulario condicional hemofilia/EVW desde 22/11/2026.' },
   { version: 'coamo-clinical-2', from: '2026-12-09', description: 'Simplificación del formulario a petición del equipo investigador: variables retiradas de la recogida (conservadas en BD y exportación); «Enfermedad infecciosa por hemoderivados» pasa a variables clínicas; variables de EVW (sangrados mucocutáneos, anemia/ferropenia) pendientes de migración.' },
+  { version: 'coamo-clinical-3', from: '2026-12-12', description: 'Campos complementarios condicionales (observaciones del investigador colaborador): detalle de enfermedad infecciosa por hemoderivados, articulaciones con artropatía hemofílica, número de medicamentos (polifarmacia) y localización de sangrados mucocutáneos. Solo se registran con la variable principal en «Sí»; columnas nuevas y opcionales (migración 20261212120000).' },
 ];
+
+/** Migración que crea las columnas de los campos complementarios condicionales (12/12/2026). */
+export const COMPLEMENT_MIGRATION = '20261212120000_coag_clinical_complement_fields';
+/** Longitud máxima de los textos complementarios (espejo del CHECK de la BD): admite varias entradas separadas por «;» o comas. */
+export const COMPLEMENT_TEXT_MAX = 300;
+/** Definición de polifarmacia del protocolo COAMO (P p. 11, ya recogida en la pista de la variable): ≥5 medicamentos concurrentes. */
+export const POLYPHARMACY_THRESHOLD = 5;
+const COMPLEMENT_SOURCE = 'Petición del investigador colaborador (12/12/2026)';
 
 const RETIRED_V2 = (reason: string) => ({ since: '2026-12-09', reason });
 const R_SOCIO = RETIRED_V2('Retirada de la recogida clínica: duplica la estratificación CMO (o no se recoge ya de forma prospectiva).');
@@ -52,7 +61,7 @@ const R_RES = RETIRED_V2('Apartado «Resultados terapéuticos» retirado del for
 export type ClinicalField =
   | (BaseField & { kind: 'boolean' })
   | (BaseField & { kind: 'enum'; options: Option[] })
-  | (BaseField & { kind: 'integer'; min?: number; unit?: string })
+  | (BaseField & { kind: 'integer'; min?: number; unit?: string; requires?: string; digitsOnly?: boolean })
   | (BaseField & { kind: 'decimal'; min?: number; step: string; unit?: string })
   | (BaseField & { kind: 'text'; maxLength: number; requires?: string });
 
@@ -113,6 +122,9 @@ export const CLINICAL_SECTIONS: ClinicalSection[] = [
       { key: 'years_since_diagnosis', label: 'Años desde el diagnóstico', kind: 'integer', min: 0, unit: 'años', source: 'P p. 11' },
       { key: 'infection_from_blood_products', label: 'Enfermedad infecciosa por hemoderivados', kind: 'boolean', source: 'P p. 11',
         hint: 'Variable conservada del antiguo apartado de comorbilidades (misma columna e histórico).' },
+      { key: 'infection_from_blood_products_detail', label: 'Enfermedad o enfermedades infecciosas por hemoderivados', kind: 'text', maxLength: COMPLEMENT_TEXT_MAX,
+        requires: 'infection_from_blood_products', source: COMPLEMENT_SOURCE, pendingMigration: COMPLEMENT_MIGRATION,
+        hint: 'Opcional. Puede indicar varias (p. ej., «VHC; VIH»). Sin datos identificativos.' },
       { key: 'inhibitors', retired: R_CLIN, label: 'Desarrollo de inhibidores', kind: 'boolean', source: 'P pp. 11-12' },
       { key: 'annualized_bleeding_rate', label: 'Tasa anualizada de sangrados', kind: 'decimal', step: '0.01', min: 0, source: 'P p. 11',
         hint: 'Episodios de sangrado registrados en el periodo de seguimiento, ajustados a 12 meses.' },
@@ -124,6 +136,9 @@ export const CLINICAL_SECTIONS: ClinicalSection[] = [
         { value: 'not_applicable', label: 'No aplica' }, { value: 'outpatient', label: 'Manejo ambulatorio' },
         { value: 'hospital_admission', label: 'Ingreso hospitalario' }] },
       { key: 'hemophilic_arthropathy', label: 'Artropatía hemofílica', kind: 'boolean', source: 'P p. 11', hiddenFor: ['EVW'], },
+      { key: 'hemophilic_arthropathy_joints', label: 'Articulación o articulaciones afectadas', kind: 'text', maxLength: COMPLEMENT_TEXT_MAX,
+        requires: 'hemophilic_arthropathy', source: COMPLEMENT_SOURCE, hiddenFor: ['EVW'], pendingMigration: COMPLEMENT_MIGRATION,
+        hint: 'Opcional. Puede indicar varias (p. ej., «rodilla derecha; tobillo izquierdo»). Sin datos identificativos.' },
       { key: 'target_joint_present', label: 'Articulación diana', kind: 'boolean', source: 'P p. 11', hiddenFor: ['EVW'],
         hint: '≥3 hemartrosis en la misma articulación en 6 meses consecutivos.' },
       { key: 'target_joint_detail', label: 'Localización de la articulación diana', kind: 'text', maxLength: 80, requires: 'target_joint_present', source: 'P p. 11', hiddenFor: ['EVW'],
@@ -132,6 +147,9 @@ export const CLINICAL_SECTIONS: ClinicalSection[] = [
         provisional: 'Definición provisional (Sí/No/No registrado en el periodo de seguimiento): el protocolo transcrito no la define. Confirmar tipo, categorías y periodo con el IP.',
         pendingMigration: '20261209120000_coag_clinical_vwd_variables',
         hint: 'Epistaxis, gingivorragia, menorragia u otros sangrados mucocutáneos en el periodo de seguimiento.' },
+      { key: 'mucocutaneous_bleeding_sites', label: 'Localización o localizaciones de los sangrados mucocutáneos', kind: 'text', maxLength: COMPLEMENT_TEXT_MAX,
+        requires: 'mucocutaneous_bleeding', appliesTo: ['EVW'], source: COMPLEMENT_SOURCE, pendingMigration: COMPLEMENT_MIGRATION,
+        hint: 'Opcional. Puede indicar varias (p. ej., «epistaxis; menorragia»).' },
       { key: 'anemia_iron_deficiency', label: 'Anemia / ferropenia', kind: 'boolean', appliesTo: ['EVW'], source: 'Petición del equipo investigador (09/12/2026)',
         provisional: 'Definición provisional (Sí/No/No registrado): el protocolo transcrito no la define. Confirmar criterios (Hb, ferritina) con el IP.',
         pendingMigration: '20261209120000_coag_clinical_vwd_variables' },
@@ -160,6 +178,8 @@ export const CLINICAL_SECTIONS: ClinicalSection[] = [
         { value: 'hospital', label: 'Hospital' }, { value: 'proximity_home', label: 'Proximidad: domicilio' },
         { value: 'proximity_pharmacy', label: 'Proximidad: oficina de farmacia' }] },
       { key: 'polypharmacy', label: 'Polifarmacia', kind: 'boolean', source: 'P p. 11', hint: '≥5 medicamentos concurrentes.' },
+      { key: 'polypharmacy_count', label: 'Número de medicamentos', kind: 'integer', min: 1, digitsOnly: true, requires: 'polypharmacy',
+        source: COMPLEMENT_SOURCE, pendingMigration: COMPLEMENT_MIGRATION, hint: 'Opcional. Número entero de medicamentos concurrentes.' },
     ],
   },
   {
@@ -241,6 +261,26 @@ export function formatClinicalValue(field: ClinicalField, value: string | number
 export type ClinicalValues = Record<string, string | number | boolean | null>;
 
 /**
+ * Saneado de texto libre: elimina caracteres de control, unifica saltos y espacios en uno solo y recorta. No se escapa
+ * HTML (React lo escapa al mostrar; escapar al guardar corrompería el dato) y la exportación protege las fórmulas.
+ */
+export function sanitizeFreeText(raw: string): string {
+  // eslint-disable-next-line no-control-regex
+  return raw.normalize('NFC').replace(/[\u0000-\u001F\u007F-\u009F\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Coherencia de «Número de medicamentos» con la definición de polifarmacia del protocolo (≥5). Aviso NO bloqueante:
+ * no se impone un umbral nuevo ni se corrige la respuesta del profesional; solo se señala la posible incoherencia.
+ */
+export function polypharmacyCoherenceNote(polypharmacy: unknown, count: unknown): string | null {
+  if (polypharmacy !== true || count === null || count === undefined || count === '') return null;
+  const n = Number(count);
+  if (!Number.isInteger(n) || n < 1 || n >= POLYPHARMACY_THRESHOLD) return null;
+  return `Polifarmacia marcada como «Sí» con ${n} medicamento${n === 1 ? '' : 's'}: el protocolo la define como ≥${POLYPHARMACY_THRESHOLD}. Revise la respuesta o el número (no impide guardar).`;
+}
+
+/**
  * Prepara el envío: solo campos aplicables al diagnóstico; '' → null; números convertidos.
  * Devuelve errores de validación en lugar de enviar datos dudosos.
  */
@@ -268,6 +308,11 @@ export function buildClinicalPayload(values: ClinicalValues, diagnosis: Diagnosi
         payload[field.key] = String(raw);
         break;
       case 'integer': {
+        if ('digitsOnly' in field && field.digitsOnly && !/^\d+$/.test(String(raw).trim())) {
+          errors.push(`${field.label}: solo números enteros positivos (sin decimales, signos ni letras).`);
+          payload[field.key] = null;
+          break;
+        }
         const n = Number(String(raw).replace(',', '.'));
         if (!Number.isInteger(n) || (field.min !== undefined && n < field.min)) errors.push(`${field.label}: debe ser un número entero ≥ ${field.min ?? 0}.`);
         payload[field.key] = n;
@@ -280,7 +325,7 @@ export function buildClinicalPayload(values: ClinicalValues, diagnosis: Diagnosi
         break;
       }
       case 'text': {
-        const text = String(raw).trim();
+        const text = sanitizeFreeText(String(raw));
         if (text.length > field.maxLength) errors.push(`${field.label}: máximo ${field.maxLength} caracteres.`);
         payload[field.key] = text === '' ? null : text;
         break;
@@ -289,7 +334,7 @@ export function buildClinicalPayload(values: ClinicalValues, diagnosis: Diagnosi
   }
 
   for (const field of ALL_CLINICAL_FIELDS) {
-    if (field.kind === 'text' && field.requires && field.key in payload && payload[field.key] !== null && payload[field.requires] !== true) {
+    if ((field.kind === 'text' || field.kind === 'integer') && field.requires && field.key in payload && payload[field.key] !== null && payload[field.requires] !== true) {
       payload[field.key] = null;
     }
   }

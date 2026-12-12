@@ -11,7 +11,7 @@
 // y las de la estratificación (coag_private.stratification_result). Aquí no se recalcula nada clínico:
 // solo se reorganiza. Identificadores: study_code para el paciente y el UUID de cada registro.
 
-import { ALL_CLINICAL_FIELDS, CLINICAL_SCHEMA_VERSION, fieldApplies, type ClinicalField, type Diagnosis } from '../../domain/clinicalSchema';
+import { ALL_CLINICAL_FIELDS, CLINICAL_SCHEMA_VERSION, COMPLEMENT_MIGRATION, fieldApplies, type ClinicalField, type Diagnosis } from '../../domain/clinicalSchema';
 import { INSTRUMENT_CODES, INSTRUMENTS, VERITAS_INTERPRETATION_TEXT, instrumentItems, type InstrumentCode } from '../../domain/questionnaires/instruments';
 import { activatesException, DIMENSION_LABEL, STRAT_VARIABLES, STRATIFICATION_MODEL_VERSION } from '../../domain/stratification';
 import {
@@ -46,7 +46,11 @@ export const TABLE_REQUESTS = {
   clinical: {
     table: 'coag_clinical_assessments', columns: ['visit_id', ...CLINICAL_KEYS, 'bmi', 'updated_at'].join(','), orderBy: 'visit_id',
     // Sin la migración 20261209120000_coag_clinical_vwd_variables (columnas de EVW) se exporta igual, con esas columnas vacías.
-    fallbackColumns: ['visit_id', ...ALL_CLINICAL_FIELDS.filter((f) => !f.pendingMigration).map((f) => f.key), 'bmi', 'updated_at'].join(','),
+    // Dos niveles: sin la migración de campos complementarios (se conservan las columnas de EVW) y sin ninguna migración pendiente.
+    fallbackColumns: [
+      ['visit_id', ...ALL_CLINICAL_FIELDS.filter((f) => f.pendingMigration !== COMPLEMENT_MIGRATION).map((f) => f.key), 'bmi', 'updated_at'].join(','),
+      ['visit_id', ...ALL_CLINICAL_FIELDS.filter((f) => !f.pendingMigration).map((f) => f.key), 'bmi', 'updated_at'].join(','),
+    ],
   },
   questionnaires: {
     table: 'coag_questionnaire_administrations',
@@ -142,6 +146,7 @@ function clinicalColumn(field: ClinicalField, name = field.key, labelSuffix = ''
       : field.pendingMigration ? `vigente; columna creada por la migración ${field.pendingMigration} (vacía hasta aplicarla)` : 'vigente',
     notes: [field.source, field.appliesTo ? `Solo ${field.appliesTo.join('/')}: vacío en el resto de diagnósticos (No aplicable).` : null,
       field.hiddenFor ? `No se recoge en ${field.hiddenFor.join('/')} desde el 22/11/2026 (formulario condicional); los valores registrados antes se conservan.` : null,
+      'requires' in field && field.requires ? `Campo complementario opcional de ${field.requires}: solo se registra con esa variable en «Sí»; vacío = sin dato (no equivale a «No» ni a cero).` : null,
       field.retired ? field.retired.reason : null, field.provisional ?? null].filter(Boolean).join('. '),
   });
 }
