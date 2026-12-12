@@ -64,6 +64,19 @@ export function ProjectPage() {
         </p>
       </section>
 
+      <section className="card" id="manual" aria-labelledby="manual-title">
+        <h2 id="manual-title">Manual de usuario</h2>
+        <p className="help-text">
+          Guía paso a paso de cada apartado de COAMO: acceso, pacientes, visitas, datos clínicos, estratificación CMO, actuaciones, evolución farmacéutica,
+          cuestionarios, agenda y exportación. Las capturas usan datos ficticios.
+        </p>
+        <p>
+          <a className="button-link" href={`${(import.meta.env.BASE_URL ?? '/').replace(/\/?$/, '/')}documents/coamo-manual-usuario.pdf`} target="_blank" rel="noopener noreferrer">
+            Abrir el manual de usuario (PDF)
+          </a>
+        </p>
+      </section>
+
       <section className="card" id="documentacion" aria-labelledby="docs-title">
         <h2 id="docs-title">Documentación y cuestionarios</h2>
         <p className="help-text">
