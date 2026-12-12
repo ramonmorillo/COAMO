@@ -459,6 +459,28 @@ describe('Exportación completa (fase 8.3): reimportación, relaciones y ausenci
     await expect(runResearchExport(denied, options(STANDARD_DIALECT))).rejects.toThrow(/permission denied/);
   });
 
+  it('BD con la migración EVW pero sin la de campos complementarios: las columnas EVW se conservan y los detalles salen vacíos (fallback de dos niveles)', async () => {
+    const base = memorySource(data);
+    const complement = ['infection_from_blood_products_detail', 'hemophilic_arthropathy_joints', 'polypharmacy_count', 'mucocutaneous_bleeding_sites'];
+    const partial = {
+      count: base.count,
+      async page(request: Parameters<typeof base.page>[0], from: number, to: number) {
+        if (request.table === 'coag_clinical_assessments') {
+          if (request.columns.includes('polypharmacy_count')) throw new MissingColumnError('column coag_clinical_assessments.polypharmacy_count does not exist');
+          const rows = (await base.page(request, from, to)) as Record<string, unknown>[];
+          return rows.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !complement.includes(k))));
+        }
+        return base.page(request, from, to);
+      },
+    };
+    const bundle = await runResearchExport(partial, options(STANDARD_DIALECT));
+    const files = new Map(readZip(bundle.zip).map((e) => [e.path, e.data]));
+    const [header, ...rows] = parseCsv(new TextDecoder().decode(files.get('raw/datos_clinicos.csv')!), ',');
+    expect(header).toEqual(expect.arrayContaining(complement));
+    expect(rows.every((r) => complement.every((c) => r[header.indexOf(c)] === ''))).toBe(true);
+    expect(rows.some((r) => r[header.indexOf('mucocutaneous_bleeding')] !== '')).toBe(true); // EVW conservada
+  });
+
   it('BD sin la migración de variables EVW: la lectura de respaldo NO trae esas columnas y se exportan vacías (no ausentes)', async () => {
     const base = memorySource(data);
     const pending = ['mucocutaneous_bleeding', 'anemia_iron_deficiency'];

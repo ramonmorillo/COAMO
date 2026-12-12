@@ -3,7 +3,7 @@
 // cual porque están redactados para el profesional.
 
 import { supabase } from '../lib/supabase';
-import type { ClinicalValues, Diagnosis } from '../domain/clinicalSchema';
+import { COMPLEMENT_MIGRATION, type ClinicalValues, type Diagnosis } from '../domain/clinicalSchema';
 import type { AgendaVisit } from '../domain/agenda';
 import type { Priority } from '../domain/stratification';
 import { ACTIVE_ELIGIBILITY_VERSION } from '../domain/stratificationModel';
@@ -171,18 +171,31 @@ export async function getSchedule(patientId: string): Promise<Result<Schedule | 
 }
 
 /**
- * ¿Existen en la BD las columnas de las variables clínicas añadidas el 09/12/2026 (migración pendiente
- * 20261209120000_coag_clinical_vwd_variables)? Se sondea una vez; sin ellas el formulario sigue funcionando y no las ofrece.
+ * ¿Qué migraciones de variables clínicas pendientes están ya aplicadas? Se sondea una vez por migración (columnas
+ * representativas); sin ellas el formulario sigue funcionando y no ofrece esos campos.
+ *  · 20261209120000_coag_clinical_vwd_variables (variables de EVW);
+ *  · 20261212120000_coag_clinical_complement_fields (campos complementarios condicionales).
  */
-let pendingClinicalColumns: boolean | null = null;
-export async function clinicalPendingColumnsAvailable(): Promise<boolean> {
-  if (!supabase) return false;
-  if (pendingClinicalColumns !== null) return pendingClinicalColumns;
-  const { error } = await supabase.from('coag_clinical_assessments').select('mucocutaneous_bleeding,anemia_iron_deficiency').limit(1);
-  const missing = !!error && (error.code === '42703' || error.code === 'PGRST204' || /does not exist|Could not find the/i.test(error.message));
-  if (error && !missing) return false; // error de permisos o red: no se asume que existan
-  pendingClinicalColumns = !missing;
-  return pendingClinicalColumns;
+const PENDING_CLINICAL_PROBES: Record<string, string> = {
+  '20261209120000_coag_clinical_vwd_variables': 'mucocutaneous_bleeding,anemia_iron_deficiency',
+  [COMPLEMENT_MIGRATION]: 'infection_from_blood_products_detail,hemophilic_arthropathy_joints,polypharmacy_count,mucocutaneous_bleeding_sites',
+};
+const probeCache = new Map<string, boolean>();
+export async function clinicalPendingMigrationsAvailable(): Promise<Set<string>> {
+  const available = new Set<string>();
+  if (!supabase) return available;
+  for (const [migration, columns] of Object.entries(PENDING_CLINICAL_PROBES)) {
+    let ok = probeCache.get(migration);
+    if (ok === undefined) {
+      const { error } = await supabase.from('coag_clinical_assessments').select(columns).limit(1);
+      const missing = !!error && (error.code === '42703' || error.code === 'PGRST204' || /does not exist|Could not find the/i.test(error.message));
+      if (error && !missing) continue; // error de permisos o red: no se asume que existan (y no se guarda en caché)
+      ok = !missing;
+      probeCache.set(migration, ok);
+    }
+    if (ok) available.add(migration);
+  }
+  return available;
 }
 
 export async function getClinicalAssessment(visitId: string): Promise<Result<ClinicalValues | null>> {

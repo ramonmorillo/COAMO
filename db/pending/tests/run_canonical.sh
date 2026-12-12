@@ -28,11 +28,11 @@ for t in "$DERMAPEX_DIR"/db-tests/[1-9]*.sql; do echo "→ regresión canónica 
 # Pruebas propias de las migraciones pendientes (cada una revierte sus cambios: begin … rollback).
 for t in "$HERE"/canonical/[1-8]*.sql; do [ -e "$t" ] || continue; echo "→ propia $(basename "$t")"; "${PSQL[@]}" -f "$t" 2>&1 | grep -E "FALLO|ERROR|OK" | tail -80; done
 # Reversibilidad: se aplican los .down en orden inverso (las 3 migraciones nuevas), se comprueba el estado y se reaplican (idempotencia).
-echo "→ reversión (down) de las 3 migraciones de 20261209"
-for m in $(ls "$PENDING"/20261209*.down.sql | sort -r); do "${PSQL[@]}" -f "$m" >/dev/null; done
-RES=$("${PSQL[@]}" -At -c "select case when not exists (select 1 from information_schema.columns where table_name in ('coag_clinical_assessments','coag_inclusions') and column_name in ('mucocutaneous_bleeding','anemia_iron_deficiency','inc_pediatric_transition','minor_consent_documented','eligibility_criteria_version')) and to_regproc('coag_private.strat_model_active') is null and to_regproc('coag_private.eligibility_extended_enabled') is null then 'OK  down: esquema restaurado' else 'FALLO down' end")
+echo "→ reversión (down) de las migraciones 20261209 y 20261212"
+for m in $(ls "$PENDING"/20261212*.down.sql "$PENDING"/20261209*.down.sql | sort -r); do "${PSQL[@]}" -f "$m" >/dev/null; done
+RES=$("${PSQL[@]}" -At -c "select case when not exists (select 1 from information_schema.columns where table_name in ('coag_clinical_assessments','coag_inclusions') and column_name in ('mucocutaneous_bleeding','anemia_iron_deficiency','infection_from_blood_products_detail','hemophilic_arthropathy_joints','polypharmacy_count','mucocutaneous_bleeding_sites','inc_pediatric_transition','minor_consent_documented','eligibility_criteria_version')) and to_regproc('coag_private.strat_model_active') is null and to_regproc('coag_private.eligibility_extended_enabled') is null then 'OK  down: esquema restaurado' else 'FALLO down' end")
 echo "$RES"; case "$RES" in OK*) ;; *) echo "FALLO en la reversión"; exit 1;; esac
-for m in $(ls "$PENDING"/20261209*.sql | grep -v '\.down\.sql' | sort); do "${PSQL[@]}" -f "$m" >/dev/null; done
+for m in $(ls "$PENDING"/20261209*.sql "$PENDING"/20261212*.sql | grep -v '\.down\.sql' | sort); do "${PSQL[@]}" -f "$m" >/dev/null; done
 echo "OK  up de nuevo tras el down (reaplicable)"
 # Activación (decisión del IP): se aplica, se prueba y se revierte; el esquema vuelve al estado «preparado, no activo».
 ACT="$PENDING/activation"

@@ -51,8 +51,7 @@ Identificadores de profesionales (`created_by`, `updated_by`, `assessed_by`, `la
 `last_correction_reason` (estratificación). **Excepciones por decisión del investigador (03/11/2026):** se exportan
 `evolution_text` (raw/evolucion_farmaceutica) y los comentarios EVASAF (`comments`, `evasaf_comentarios_v0/vf`); el LEEME
 avisa de revisar ese texto libre antes de compartir el paquete.
-Sí se exportan dos textos que son variables del protocolo: `hemostatic_agent` y `target_joint_detail` (la BD limita su
-longitud y la interfaz indica no escribir datos identificativos).
+Sí se exportan los textos que son variables del protocolo o campos complementarios de ellas: `hemostatic_agent`, `target_joint_detail` y, desde el 12/12/2026, `infection_from_blood_products_detail`, `hemophilic_arthropathy_joints` y `mucocutaneous_bleeding_sites` (la BD limita su longitud y la interfaz indica no escribir datos identificativos). Junto a `polypharmacy_count` son **campos complementarios opcionales**: solo existen con su variable principal en «Sí»; vacío = sin dato (no «No» ni 0). Figuran en `raw/datos_clinicos` y en WIDE (`…_v0`/`…_vf`) con el diccionario `coamo-clinical-3`; sin la migración `20261212120000` salen vacíos (la lectura de respaldo es de dos niveles y conserva las columnas EVW si esa migración sí está aplicada).
 
 **Decisión pendiente del IP:** el motivo de la elevación de prioridad (`raised_reason`) puede ser relevante para el análisis
 de la concordancia modelo/criterio profesional. Si se quiere, se puede exportar tras revisar que no contiene datos

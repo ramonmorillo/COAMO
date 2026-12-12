@@ -137,7 +137,9 @@ export function syntheticData(options: { patients: number; seed?: number; follow
     }
     row.weight_kg = maybe(Math.round((55 + r() * 50) * 10) / 10);
     row.height_m = maybe(Math.round((1.55 + r() * 0.4) * 100) / 100);
-    if (row.target_joint_present !== true) row.target_joint_detail = null;
+    // Detalles condicionales: solo existen con su variable principal en «Sí» (CHECK de la BD).
+    for (const f of ALL_CLINICAL_FIELDS) if ('requires' in f && f.requires && row[f.requires] !== true) row[f.key] = null;
+    if (typeof row.polypharmacy_count === 'number' && row.polypharmacy_count < 1) row.polypharmacy_count = 1;
     row.bmi = typeof row.weight_kg === 'number' && typeof row.height_m === 'number' ? Math.round((row.weight_kg / (row.height_m * row.height_m)) * 10) / 10 : null;
     row.updated_at = stamp;
     return row;

@@ -16,10 +16,11 @@ export type TableRequest = {
   /** Columna única para ordenar de forma estable. */
   orderBy: string;
   /**
-   * Columnas a usar si la BD aún no tiene alguna de `columns` (migración pendiente). Solo se usa ante un error de
+   * Columnas a usar si la BD aún no tiene alguna de `columns` (migración pendiente); con varias, se prueban en orden
+   * (de la más completa a la más reducida). Solo se usa ante un error de
    * columna inexistente; cualquier otro error (permisos, red) sigue cancelando la exportación.
    */
-  fallbackColumns?: string;
+  fallbackColumns?: string | string[];
 };
 
 /** La BD no tiene alguna columna pedida (PostgreSQL 42703 / PostgREST PGRST204). */
@@ -51,17 +52,18 @@ export async function readWholeTable<T>(source: DataSource, request: TableReques
   const dbCount = await source.count(request.table);
   const rows: T[] = [];
   let pages = 0;
-  let usedFallback = false;
+  const tiers = request.fallbackColumns === undefined ? [] : Array.isArray(request.fallbackColumns) ? request.fallbackColumns : [request.fallbackColumns];
+  let tier = -1;
   for (;;) {
     // El desplazamiento avanza según las filas realmente recibidas: si el servidor aplica un límite
     // menor que el tamaño de página, no se salta ninguna fila.
     const from = rows.length;
     let page: T[];
     try {
-      page = (await source.page(usedFallback ? { ...request, columns: request.fallbackColumns! } : request, from, from + pageSize - 1)) as T[];
+      page = (await source.page(tier >= 0 ? { ...request, columns: tiers[tier] } : request, from, from + pageSize - 1)) as T[];
     } catch (error) {
-      if (!(error instanceof MissingColumnError) || !request.fallbackColumns || usedFallback || from !== 0) throw error;
-      usedFallback = true;
+      if (!(error instanceof MissingColumnError) || tier + 1 >= tiers.length || from !== 0) throw error;
+      tier += 1;
       continue;
     }
     pages += 1;
@@ -91,7 +93,7 @@ export async function readWholeTable<T>(source: DataSource, request: TableReques
     }
     seen.add(value);
   }
-  return { table: request.table, rows, dbCount, dbCountAfter, pages, usedFallback };
+  return { table: request.table, rows, dbCount, dbCountAfter, pages, usedFallback: tier >= 0 };
 }
 
 export function supabaseDataSource(client: SupabaseClient): DataSource {

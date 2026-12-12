@@ -113,3 +113,41 @@ No contiene declaración genérica de éxito: cada punto indica su estado y la p
 - «Prever» → «Planificar» con ayuda accesible.
 - Texto VERITAS-PRN/PRO unificado; infraestructura EQ-5D-3L en papel (pendiente del documento oficial).
 - 3 migraciones aditivas con reversión y arnés de pruebas sobre el esquema canónico.
+
+---
+
+# Actualización incremental 12/12/2026 — campos complementarios condicionales y verificación del EQ-5D-3L
+
+Servicio de Farmacia · Hospital (Universitario) de Valme · Consultas Externas · Creado por Ramón Morillo · diciembre 2026
+
+**Datos objetivos**
+- Cuatro campos opcionales de aparición condicional (solo con la variable principal en «Sí»): detalle de enfermedad infecciosa por hemoderivados, articulaciones con artropatía hemofílica, **número de medicamentos** (entero ≥ 1) y localización de sangrados mucocutáneos (EVW). Esquema `coamo-clinical-3`.
+- Reutiliza el patrón ya existente de `target_joint_detail` (`requires`, CHECK «padre IS TRUE OR detalle IS NULL»). La tabla clínica **ya tiene auditoría** (`trg_coag_clinical_audit`, consulta de solo lectura del 12/12/2026): un detalle vaciado queda en `coag_audit_log`. Antes de vaciar un detalle ya guardado la interfaz pide confirmación.
+- Migración `db/pending/20261212120000_coag_clinical_complement_fields.sql` (+`.down`): 4 columnas anulables, 7 CHECK, permisos de columna. Sin funciones ni triggers nuevos. **No aplicada.** Depende de `20261209120000` (en la consulta de solo lectura `mucocutaneous_bleeding` ya existe en la BD).
+- Exportación: las columnas nuevas salen en `raw/datos_clinicos` y WIDE; lectura de respaldo en **dos niveles** (si falta solo esta migración se conservan las columnas EVW).
+- **EQ-5D-3L: sin cambios de código.** Ya estaban implementadas ambas modalidades (autoadministrada v2.0 y por entrevista v1.0), con modalidad, fecha, visita, estado, perfil de 5 dígitos, EVA 0-100 y sin índice de utilidad. Se verificaron mecánicamente 66 cadenas (instrucciones, enunciados, opciones, EVA, pies) contra los dos PDF aportados: 0 discrepancias.
+
+**Interpretación / decisiones que adopté (confirmar)**
+1. Polifarmacia: se usa la definición ya recogida en el esquema (≥5, P p. 11). La incoherencia (Sí con <5 medicamentos) es un **aviso no bloqueante**, no un error: bloquear forzaría a cambiar una respuesta clínica del profesional.
+2. Textos: máximo 300 caracteres (la BD usa 80 para la articulación diana y 120 para el agente); es una elección técnica, no del protocolo.
+3. Ningún campo complementario es obligatorio (el protocolo transcrito no lo establece).
+4. La lectura de respaldo de la exportación es de dos niveles; para los textos nuevos se mantiene la política de exportarlos íntegros (como `target_joint_detail`).
+
+**Pendiente — autorización EuroQol (requisito NO cumplido en la documentación disponible)**
+- No consta en el repositorio licencia ni autorización de EuroQol para **digitalizar ni distribuir** el EQ-5D-3L. `docs/CUESTIONARIOS.md` ya lo recoge como pendiente.
+- Hallazgo: el texto íntegro de ambas versiones **ya está en el código** (`src/domain/questionnaires/instruments.ts`, `tests/fixtures/source/eq5d3l_*.txt`) y por tanto en el repositorio público y en el bundle de GitHub Pages, anterior a esta actualización. No se ha retirado (sería disruptivo y no se pidió) ni se ha añadido nada nuevo. **Decisión del IP**: obtener la autorización/licencia de EuroQol, o retirar el texto del bundle público hasta tenerla.
+
+**Pruebas ejecutadas el 12/12/2026**
+| Prueba | Resultado |
+|---|---|
+| `npx tsc -b` | Sin errores |
+| `npx vitest run` | 20 archivos pasan, 1 omitido; **288 pasan**, 4 omitidos (base: 276; +12 nuevos) |
+| `npx vite build` | Correcto |
+| E2E `agenda-export`, `evolution-library`, `questionnaires` | 19 / 38 / 48 OK (idéntico a la línea base) |
+| E2E nuevo `clinical-complements` (API simulada, 1280 px) | 24 comprobaciones OK: aparición/ocultación, recuperación, persistencia, Sí→No con confirmación, validación, saneado, EVW, sin errores de consola |
+| Migración en PostgreSQL 16 local con **tabla mínima** | 7/7 rechazos esperados, históricos intactos, `.down` y reaplicación OK |
+| Verificación EQ-5D-3L frente a los PDF | 66 cadenas, 0 discrepancias |
+
+**No ejecutado (honestidad):** prueba SQL canónica `40_clinical_complement_fields.sql` y `run_canonical.sh` (requieren el repositorio `dermapex`, no accesible); E2E a 390 px; pruebas contra la BD real (solo consulta de catálogo, sin escrituras); RLS no re-validada; el algoritmo de estratificación no se tocó (sus pruebas siguen pasando).
+
+**Despliegue:** copiar la migración a `dermapex/supabase/migrations/`, pasar `scripts/test-db.sh`, copia de seguridad, aplicar **antes** de publicar el frontend (sin ella el frontend oculta los campos y avisa).

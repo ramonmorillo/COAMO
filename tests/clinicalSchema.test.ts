@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  ALL_CLINICAL_FIELDS, CLINICAL_SCHEMA_VERSION, CLINICAL_SECTIONS, buildClinicalPayload, dispensingPercentage, fieldApplies, fieldOffered, fieldState,
-  preservedHistoricValues, retiredHistoricValues, type Diagnosis,
+  ALL_CLINICAL_FIELDS, CLINICAL_SCHEMA_VERSION, CLINICAL_SECTIONS, COMPLEMENT_MIGRATION, COMPLEMENT_TEXT_MAX, POLYPHARMACY_THRESHOLD, buildClinicalPayload, dispensingPercentage, fieldApplies, fieldOffered, fieldState,
+  polypharmacyCoherenceNote, preservedHistoricValues, retiredHistoricValues, sanitizeFreeText, type Diagnosis,
 } from '../src/domain/clinicalSchema';
 
 const field = (key: string) => ALL_CLINICAL_FIELDS.find((f) => f.key === key)!;
@@ -22,12 +22,12 @@ describe('esquema clínico', () => {
   it('cada variable aparece una sola vez y cita su origen (protocolo o petición del equipo investigador)', () => {
     const keys = ALL_CLINICAL_FIELDS.map((f) => f.key);
     expect(new Set(keys).size).toBe(keys.length);
-    expect(ALL_CLINICAL_FIELDS.every((f) => /^P pp?\. \d/.test(f.source) || (f.provisional && /^Petición del equipo investigador/.test(f.source)))).toBe(true);
+    expect(ALL_CLINICAL_FIELDS.every((f) => /^P pp?\. \d/.test(f.source) || (f.provisional && /^Petición del equipo investigador/.test(f.source)) || /^Petición del investigador colaborador \(12\/12\/2026\)$/.test(f.source))).toBe(true);
   });
 
   it('ninguna variable se ha eliminado del esquema (retirar ≠ borrar): las 47 originales siguen declaradas', () => {
-    expect(ALL_CLINICAL_FIELDS.length).toBe(49); // 47 originales + 2 de EVW (provisionales)
-    expect(CLINICAL_SCHEMA_VERSION).toBe('coamo-clinical-2');
+    expect(ALL_CLINICAL_FIELDS.length).toBe(53); // 47 originales + 2 de EVW (provisionales) + 4 detalles condicionales
+    expect(CLINICAL_SCHEMA_VERSION).toBe('coamo-clinical-3');
   });
 });
 
@@ -208,5 +208,99 @@ describe('dispensingPercentage (P p. 12)', () => {
   });
   it('no trunca valores por encima de 100 (se señalan para revisión)', () => {
     expect(dispensingPercentage(13, 12)).toBe(108.3);
+  });
+});
+
+// ── Campos complementarios condicionales (12/12/2026, observaciones del investigador colaborador) ─────────────
+describe('campos complementarios condicionales', () => {
+  const PAIRS: Array<[string, string]> = [
+    ['infection_from_blood_products', 'infection_from_blood_products_detail'],
+    ['hemophilic_arthropathy', 'hemophilic_arthropathy_joints'],
+    ['polypharmacy', 'polypharmacy_count'],
+    ['mucocutaneous_bleeding', 'mucocutaneous_bleeding_sites'],
+  ];
+  const sample = (key: string) => (key === 'polypharmacy_count' ? 6 : 'VHC; VIH');
+
+  it('cada detalle depende de su variable principal, es opcional y cuelga de la migración pendiente', () => {
+    for (const [parent, child] of PAIRS) {
+      expect(field(child)).toMatchObject({ requires: parent, pendingMigration: COMPLEMENT_MIGRATION });
+      expect(field(parent).kind).toBe('boolean');
+    }
+    expect(field('polypharmacy_count')).toMatchObject({ kind: 'integer', min: 1 });
+    expect(CLINICAL_SCHEMA_VERSION).toBe('coamo-clinical-3');
+  });
+
+  it('con «Sí» el detalle se envía (varias entradas admitidas); con «No» o sin responder se envía vacío', () => {
+    for (const [parent, child] of PAIRS) {
+      const dx: Diagnosis = parent === 'mucocutaneous_bleeding' ? 'EVW' : 'HA';
+      expect(buildClinicalPayload({ [parent]: true, [child]: sample(child) }, dx).payload[child]).toBe(sample(child));
+      expect(buildClinicalPayload({ [parent]: false, [child]: sample(child) }, dx).payload[child]).toBeNull();
+      expect(buildClinicalPayload({ [parent]: null, [child]: sample(child) }, dx).payload[child]).toBeNull();
+    }
+  });
+
+  it('ausencia de respuesta NO se interpreta como «No»: la variable principal sigue siendo null', () => {
+    const { payload } = buildClinicalPayload({ polypharmacy: null, polypharmacy_count: 7 }, 'HA');
+    expect(payload.polypharmacy).toBeNull();
+    expect(payload.polypharmacy_count).toBeNull();
+  });
+
+  it('aplicabilidad por diagnóstico: articulaciones solo hemofilia, localización mucocutánea solo EVW, infección y nº de medicamentos en todos', () => {
+    expect(offeredKeys('HA')).toContain('hemophilic_arthropathy_joints');
+    expect(offeredKeys('EVW')).not.toContain('hemophilic_arthropathy_joints');
+    expect(offeredKeys('EVW')).toContain('mucocutaneous_bleeding_sites');
+    expect(offeredKeys('HB')).not.toContain('mucocutaneous_bleeding_sites');
+    for (const dx of ['HA', 'HB', 'EVW'] as Diagnosis[]) expect(offeredKeys(dx)).toEqual(expect.arrayContaining(['infection_from_blood_products_detail', 'polypharmacy_count']));
+  });
+
+  it('EVW: el detalle de articulaciones registrado antes se conserva (no se envía ni se borra)', () => {
+    const { payload } = buildClinicalPayload({ hemophilic_arthropathy: true, hemophilic_arthropathy_joints: 'rodilla' }, 'EVW');
+    expect('hemophilic_arthropathy_joints' in payload).toBe(false);
+    expect(preservedHistoricValues({ hemophilic_arthropathy_joints: 'rodilla' }, 'EVW').map((h) => h.field.key)).toContain('hemophilic_arthropathy_joints');
+  });
+
+  describe('número de medicamentos', () => {
+    const run = (raw: string | number) => buildClinicalPayload({ polypharmacy: true, polypharmacy_count: raw }, 'HA');
+    it('admite solo enteros positivos', () => {
+      for (const ok of ['1', '5', 12, ' 8 ']) { const r = run(ok); expect(r.errors).toEqual([]); expect(r.payload.polypharmacy_count).toBe(Number(String(ok).trim())); }
+    });
+    it('rechaza decimales, negativos, cero, signos, notación científica y letras (y no los envía)', () => {
+      for (const bad of ['5.5', '5,5', '-3', '0', '+4', '1e1', 'cinco', '5 meds', '٣']) {
+        const r = run(bad);
+        expect(r.errors.length, bad).toBe(1);
+        if (bad !== '0') expect(r.payload.polypharmacy_count, bad).toBeNull(); // con error de validación la página no envía nada
+      }
+    });
+    it('aviso no bloqueante si no es coherente con la definición del protocolo (≥5); sin aviso en el resto', () => {
+      expect(POLYPHARMACY_THRESHOLD).toBe(5);
+      expect(polypharmacyCoherenceNote(true, 3)).toMatch(/≥5/);
+      expect(polypharmacyCoherenceNote(true, 1)).toMatch(/1 medicamento:/);
+      expect(polypharmacyCoherenceNote(true, 5)).toBeNull();
+      expect(polypharmacyCoherenceNote(true, '')).toBeNull();
+      expect(polypharmacyCoherenceNote(false, 3)).toBeNull();
+      expect(polypharmacyCoherenceNote(null, 3)).toBeNull();
+      expect(run(3).errors).toEqual([]); // no impide guardar
+    });
+  });
+
+  describe('textos complementarios', () => {
+    it('se sanean (control, saltos y espacios) sin alterar acentos ni escapar HTML', () => {
+      expect(sanitizeFreeText('  VHC\n\n;\tVIH\u0000  ')).toBe('VHC ; VIH');
+      expect(sanitizeFreeText('Rodilla <derecha> & "tobillo"')).toBe('Rodilla <derecha> & "tobillo"');
+      expect(sanitizeFreeText('ñandú')).toBe('ñandú');
+    });
+    it('admiten varias entradas y hasta el máximo; superarlo es un error y vacío es sin dato', () => {
+      const multi = 'rodilla derecha; tobillo izquierdo, codo';
+      expect(buildClinicalPayload({ hemophilic_arthropathy: true, hemophilic_arthropathy_joints: multi }, 'HA').payload.hemophilic_arthropathy_joints).toBe(multi);
+      expect(buildClinicalPayload({ hemophilic_arthropathy: true, hemophilic_arthropathy_joints: 'x'.repeat(COMPLEMENT_TEXT_MAX) }, 'HA').errors).toEqual([]);
+      expect(buildClinicalPayload({ hemophilic_arthropathy: true, hemophilic_arthropathy_joints: 'x'.repeat(COMPLEMENT_TEXT_MAX + 1) }, 'HA').errors.length).toBe(1);
+      expect(buildClinicalPayload({ hemophilic_arthropathy: true, hemophilic_arthropathy_joints: '  \n ' }, 'HA').payload.hemophilic_arthropathy_joints).toBeNull();
+    });
+  });
+
+  it('compatibilidad con registros previos: sin columnas nuevas, ningún detalle aparece como dato y el estado es «no registrado»', () => {
+    const legacy = { polypharmacy: true, infection_from_blood_products: true, hemophilic_arthropathy: true };
+    expect(fieldState(field('polypharmacy_count'), 'HA', (legacy as Record<string, unknown>).polypharmacy_count)).toBe('not_recorded');
+    expect(fieldState(field('mucocutaneous_bleeding_sites'), 'HA', undefined)).toBe('not_applicable');
   });
 });
