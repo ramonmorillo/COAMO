@@ -96,16 +96,17 @@ const V2 = 'ELIG-v2-transition';
 const minor = (age = 16) => ({ age_at_inclusion: age, sex: 'female' });
 
 describe('configuración de los criterios de elegibilidad', () => {
-  it('rige ELIG-v2-transition (decisión del IP 09/12/2026); v1 queda como histórica', () => {
-    expect(ACTIVE_ELIGIBILITY_VERSION).toBe(V2);
-    expect(ELIGIBILITY_VERSIONS['ELIG-v1-adult18'].status).toBe('superseded');
-    expect(ELIGIBILITY_VERSIONS[V2].status).toBe('active');
+  it('rige ELIG-v1-adult18; la ampliación no está activa', () => {
+    expect(ACTIVE_ELIGIBILITY_VERSION).toBe('ELIG-v1-adult18');
+    expect(ELIGIBILITY_VERSIONS['ELIG-v1-adult18'].status).toBe('active');
+    expect(ELIGIBILITY_VERSIONS[V2].status).toBe('prepared_pending_approval');
     expect(ELIGIBILITY_VERSIONS[V2].approval).toMatch(/CEIm/);
     expect(eligibilityVersionLabel()).toMatch(/≥ 18/);
   });
 
   it('con los criterios vigentes, un menor con transición documentada NO es incluible (comportamiento sin cambios)', () => {
-    expect(inclusionGaps({ ...complete, inc_pediatric_transition: true, minor_consent_documented: true }, minor())).toEqual(['El paciente es menor de 18 años.']);
+    expect(inclusionGapsIn({ ...complete, inc_pediatric_transition: true, minor_consent_documented: true }, minor(17))).toEqual(['El paciente es menor de 18 años.']);
+    expect(inclusionGapsIn(complete, { age_at_inclusion: 18, sex: 'male' })).toEqual([]);
   });
 });
 
