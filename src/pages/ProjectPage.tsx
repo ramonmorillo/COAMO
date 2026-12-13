@@ -116,10 +116,13 @@ export function ProjectPage() {
                       {e.printable
                         ? <Link to={`/documents/questionnaires/${e.code}/print`}>Versión imprimible (PDF)</Link>
                         : (() => {
-                          const url = officialPaperUrl(e.officialPaper);
-                          return url
-                            ? <a href={url} download>Descargar documento oficial (PDF)</a>
-                            : <span className="cell-muted">Sin versión imprimible propia.{e.officialPaper ? ` ${e.officialPaper.pendingNote}` : ''}</span>;
+                          const links = (e.officialPapers ?? []).flatMap((doc) => {
+                            const url = officialPaperUrl(doc);
+                            return url ? [<li key={doc.file}><a href={url} download>{doc.label}</a></li>] : [];
+                          });
+                          return links.length
+                            ? <ul aria-label="Documentos oficiales en papel">{links}</ul>
+                            : <span className="cell-muted">Sin versión imprimible propia.</span>;
                         })()}
                     </td>
                   </tr>
@@ -130,7 +133,7 @@ export function ProjectPage() {
         </div>
         <p className="coamo-field-hint" style={{ marginTop: 'var(--sp-3)' }}>
           La versión imprimible se genera con el mismo texto del formulario electrónico (no se modifica el instrumento) y se guarda en PDF desde
-          «Imprimir». Los originales en Word/PDF aportados por el IP se conservan fuera del repositorio público hasta disponer de un almacén autenticado.
+          «Imprimir». Para el EQ-5D-3L se ofrecen los dos PDF oficiales sin modificar. El protocolo, los consentimientos y los demás documentos internos no se publican.
         </p>
       </section>
     </div>
