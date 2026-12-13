@@ -107,13 +107,18 @@ export function StratificationPage() {
   if (error || !visit || !patient || !result) return <ErrorState title="No se pudieron cargar los datos" message={error ?? 'Sin datos.'} />;
 
   const isBaseline = visit.visit_type === 'baseline';
-  const locked = record?.status === 'completed' && !correcting;
+  // Esta cohorte solo admite adultos. Conservamos la visualización histórica sin permitir escrituras.
+  const adultCohort = ACTIVE_ELIGIBILITY_VERSION === 'ELIG-v1-adult18';
+  const ageOutOfCohort = adultCohort && (patient.age_at_inclusion == null || patient.age_at_inclusion < 18);
+  const pediatricAnswer = adultCohort && draft.answers.age === 'lt18';
+  const locked = ageOutOfCohort || (record?.status === 'completed' && !correcting);
   const variables = applicableVariables(patient.diagnosis);
   const final = finalPriority(result.modelPriority, draft.raisedTo);
   const update = (changes: Partial<Draft>) => { setDraft((d) => ({ ...d, ...changes })); setDirty(true); setMessage(null); };
   const setAnswer = (id: string, value: string | null) => update({ answers: { ...draft.answers, [id]: value } });
 
   const confirmBlockers: string[] = [];
+  if (pediatricAnswer) confirmBlockers.push('La respuesta de edad debe ser compatible con la cohorte adulta.');
   if (result.modelPriority === null) confirmBlockers.push('El nivel del modelo no está determinado: complete las preguntas que pueden cambiarlo.');
   if (final.error) confirmBlockers.push(final.error);
   if (draft.raisedTo && draft.raisedReason.trim().length < 5) confirmBlockers.push('Indique el motivo de la elevación de nivel (mínimo 5 caracteres).');
@@ -122,6 +127,7 @@ export function StratificationPage() {
   const correctionMissing = needsCorrection && correctionReason.trim().length < 5;
 
   const save = async (status: 'in_progress' | 'completed') => {
+    if (ageOutOfCohort || pediatricAnswer) return;
     setSaving(true);
     setMessage(null);
     const payload = buildStratificationPayload({
@@ -178,7 +184,11 @@ export function StratificationPage() {
           {record.last_correction_reason ? ` · Última corrección: «${record.last_correction_reason}»` : ''}
         </p>
       ) : null}
-      {locked ? (
+      {ageOutOfCohort ? (
+        <Notice tone="info" title="Cohorte exclusiva de adultos">
+          Solo se puede guardar una estratificación si la edad de inclusión consta y es de 18 años o más.
+        </Notice>
+      ) : locked ? (
         <Notice tone="info" title="Estratificación confirmada">
           Para modificarla pulse «Corregir» e indique el motivo; el cambio queda auditado.
           <div className="form-actions"><button type="button" className="button-secondary" onClick={() => setCorrecting(true)}>Corregir</button></div>
@@ -206,7 +216,7 @@ export function StratificationPage() {
                       {variable.hint ? <p className="coamo-field-hint">{variable.hint}</p> : null}
                       {notes[variable.id] ? <p className="coamo-field-hint"><strong>Apoyo:</strong> {notes[variable.id]}</p> : null}
                       <div className="coamo-radio-row">
-                        {variable.options.map((option) => (
+                        {variable.options.filter((option) => !adultCohort || variable.id !== 'age' || option.value !== 'lt18' || value === 'lt18').map((option) => (
                           <label key={option.value} className="radio-inline">
                             <input type="radio" name={`strat-${variable.id}`} checked={value === option.value} onChange={() => setAnswer(variable.id, option.value)} />
                             {option.label}{variable.exception ? '' : ` (${option.points})`}
@@ -288,7 +298,7 @@ export function StratificationPage() {
           {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
           <div className="form-actions">
             {!needsCorrection ? (
-              <button type="button" className="button-secondary" disabled={saving} onClick={() => void save('in_progress')}>Guardar borrador</button>
+              <button type="button" className="button-secondary" disabled={saving || pediatricAnswer} onClick={() => void save('in_progress')}>Guardar borrador</button>
             ) : (
               <button type="button" className="button-secondary" disabled={saving} onClick={() => { setCorrecting(false); setDraft(draftFrom(record!)); setDirty(false); setCorrectionReason(''); }}>Cancelar corrección</button>
             )}
