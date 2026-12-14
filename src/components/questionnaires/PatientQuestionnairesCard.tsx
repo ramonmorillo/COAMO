@@ -71,12 +71,15 @@ export function PatientQuestionnairesCard({ patientId, studyCode, visits }: Prop
         ) : null}
         {(() => {
           const lib = INSTRUMENT_LIBRARY.find((e) => e.code === code);
-          const url = !lib?.printable && (status === 'pending' || status === 'in_progress') ? officialPaperUrl(lib?.officialPaper) : null;
-          return url ? (
-            <a className="coamo-q-cell-detail" href={url} download aria-label={`Descargar documento oficial en papel de ${INSTRUMENTS[code].shortName}`}>
-              Documento oficial en papel (PDF)
-            </a>
-          ) : null;
+          if (lib?.printable || (status !== 'pending' && status !== 'in_progress')) return null;
+          return (lib?.officialPapers ?? []).flatMap((doc) => {
+            const url = officialPaperUrl(doc);
+            return url ? (
+              <a key={doc.file} className="coamo-q-cell-detail" href={url} download aria-label={`EQ-5D-3L: ${doc.label} para ${VISIT_LABEL[moment]}`}>
+                {doc.label}
+              </a>
+            ) : [];
+          });
         })()}
       </div>
     );

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { existsSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { EQ5D3L_OFFICIAL_PAPER, INSTRUMENT_LIBRARY, officialPaperUrl } from '../src/constants/documents';
+import { EQ5D3L_OFFICIAL_PAPERS, INSTRUMENT_LIBRARY, officialPaperUrl } from '../src/constants/documents';
 import { INSTRUMENTS } from '../src/domain/questionnaires/instruments';
 
 describe('EQ-5D-3L en papel (documento oficial)', () => {
@@ -13,20 +13,19 @@ describe('EQ-5D-3L en papel (documento oficial)', () => {
     expect(entry.printable).toBe(false);
   });
 
-  it('sin documento autorizado no hay enlace de descarga', () => {
-    expect(EQ5D3L_OFFICIAL_PAPER.available).toBe(false);
-    expect(officialPaperUrl(entry.officialPaper)).toBeNull();
-    expect(EQ5D3L_OFFICIAL_PAPER.pendingNote).toMatch(/pendiente/i);
+  it('ofrece las dos modalidades, con PDF originales distintos y enlaces bajo la ruta base', () => {
+    expect(entry.officialPapers).toBe(EQ5D3L_OFFICIAL_PAPERS);
+    expect(entry.officialPapers?.map((doc) => officialPaperUrl(doc, '/COAMO/'))).toEqual([
+      '/COAMO/documents/eq-5d-3l-autoadministrado.pdf',
+      '/COAMO/documents/eq-5d-3l-entrevista.pdf',
+    ]);
+    const pdfs = EQ5D3L_OFFICIAL_PAPERS.map((doc) => readFileSync(resolve(__dirname, '..', 'public', doc.file)));
+    for (const pdf of pdfs) expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
+    expect(pdfs[0].equals(pdfs[1])).toBe(false);
   });
 
-  it('available:true exige que el archivo exista en public/ (coherencia)', () => {
-    const file = resolve(__dirname, '..', 'public', EQ5D3L_OFFICIAL_PAPER.file);
-    if (EQ5D3L_OFFICIAL_PAPER.available) expect(existsSync(file)).toBe(true);
-    else expect(existsSync(file)).toBe(false); // no se redistribuye ningún sucedáneo
-  });
-
-  it('con documento disponible, la URL respeta la ruta base', () => {
-    const url = officialPaperUrl({ ...EQ5D3L_OFFICIAL_PAPER, available: true }, '/COAMO/');
-    expect(url).toBe('/COAMO/documents/eq-5d-3l-paper-official.pdf');
+  it('no enlaza un documento desactivado o no configurado', () => {
+    expect(officialPaperUrl({ ...EQ5D3L_OFFICIAL_PAPERS[0], available: false })).toBeNull();
+    expect(officialPaperUrl(undefined)).toBeNull();
   });
 });

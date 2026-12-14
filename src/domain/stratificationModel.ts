@@ -80,15 +80,15 @@ type ElStatus = 'active' | 'prepared_pending_approval' | 'superseded';
 export type EligibilityVersionDef = { version: string; status: ElStatus; description: string; approval: string };
 export const ELIGIBILITY_VERSIONS: Record<string, EligibilityVersionDef> = {
   'ELIG-v1-adult18': {
-    version: 'ELIG-v1-adult18', status: 'superseded' as ElStatus,
+    version: 'ELIG-v1-adult18', status: 'active',
     description: 'Protocolo de 30/08/2026 (p. 9): edad ≥ 18 años. HIP/CI de adultos v2 (25/09/2026).',
     approval: 'Aprobada por el CEIm (2026-0810-1, 21/10/2026).',
   },
   'ELIG-v2-transition': {
-    version: 'ELIG-v2-transition', status: 'active',
+    version: 'ELIG-v2-transition', status: 'prepared_pending_approval',
     description: 'Edad ≥ 18 años o menor de 18 en transición asistencial pediátrico-adulto documentada; requiere consentimiento específico de menores.',
-    approval: 'Activada por decisión del IP (09/12/2026); la tramitación de la enmienda y del HIP/CI de menores ante el CEIm la gestiona el IP.',
+    approval: 'No activa. Requiere enmienda e información y consentimiento específicos aprobados por el CEIm.',
   },
 };
 /** Criterios con los que se evalúa la elegibilidad en producción. NO cambiar sin enmienda aprobada y activación coordinada en la BD. */
-export const ACTIVE_ELIGIBILITY_VERSION: string = 'ELIG-v2-transition';
+export const ACTIVE_ELIGIBILITY_VERSION: string = 'ELIG-v1-adult18';
