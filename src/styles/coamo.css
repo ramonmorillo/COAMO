@@ -320,3 +320,29 @@ button.button-link-inline { display: inline; min-height: 0; padding: 0; border: 
 .coamo-int-item { border-top: 1px solid var(--color-border, #ddd); padding-top: var(--sp-2); }
 .coamo-int-item p { margin: 0 0 var(--sp-2); }
 .coamo-int-record { display: grid; gap: var(--sp-1); }
+
+/* COAMO Insights: panel clínico, responsive y sin dependencias de visualización. */
+.coamo-dashboard { font-variant-numeric: tabular-nums; }
+.coamo-dash-actions { display:flex; gap:0.65rem; flex-wrap:wrap; }
+.coamo-dash-grid { display:grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap:var(--sp-5); align-items:start; }
+.coamo-dash-grid > * { min-width:0; }
+.coamo-dash-card h2 { font-size:clamp(1.35rem,2.4vw,2rem); color:var(--iris-teal-950); margin:0 0 0.4rem; letter-spacing:-0.025em; }
+.coamo-dash-card h3 { margin:0 0 0.6rem; font-size:1rem; }
+.coamo-dash-subtitle { color:var(--iris-text-secondary); font-size:0.91rem; margin:0 0 1.15rem; }
+.coamo-dash-card .metric-grid { margin:0.6rem 0 1rem; }
+.coamo-dash-card .metric-value { font-size:clamp(1.35rem,2.6vw,2rem); }
+.coamo-dash-rule { border-top:1px solid var(--iris-divider); margin:1.1rem 0; }
+.coamo-dash-track { display:flex; height:12px; background:#e9e9eb; border-radius:999px; overflow:hidden; }
+.coamo-dash-track > span { display:block; height:100%; flex:none; }
+.coamo-dash-legend { padding:0; list-style:none; display:flex; flex-wrap:wrap; gap:0.5rem 1rem; margin:0.8rem 0; }
+.coamo-dash-legend li { display:flex; align-items:center; gap:0.3rem; font-size:0.85rem; }
+.coamo-dash-legend li > span { display:inline-block; width:0.65rem; height:0.65rem; border:1px solid #0002; border-radius:2px; }
+.coamo-dash-legend small { color:var(--iris-muted); }
+.coamo-dash-bars { display:grid; gap:0.8rem; }
+.coamo-dash-bar-row { display:grid; grid-template-columns:minmax(105px,1fr) minmax(70px,2fr) 2.5rem; gap:0.65rem; align-items:center; font-size:0.9rem; }
+.coamo-dash-bar-row strong { text-align:right; }
+.coamo-dash-card table small { display:block; color:var(--iris-muted); font-weight:normal; }
+.coamo-dash-card .table-wrap { margin-bottom:0.8rem; }
+.coamo-dash-card .help-text { margin-top:0.7rem; }
+@media(max-width:850px) { .coamo-dash-grid {grid-template-columns:1fr;} }
+@media(max-width:480px) { .coamo-dash-bar-row {grid-template-columns:minmax(85px,1fr) minmax(40px,1.3fr) 1.8rem; gap:0.4rem;} .coamo-dash-actions .button-link {flex:1 1 43%;} }

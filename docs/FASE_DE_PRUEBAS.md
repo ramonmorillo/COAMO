@@ -3,6 +3,8 @@
 **Estado: EN CURSO** desde el 14/10/2026. Decisión del investigador (03/11/2026): los investigadores usan la herramienta con
 pacientes de prueba para familiarizarse con ella. **Ninguno de estos registros es un paciente del estudio.**
 
+**24/12/2026:** se confirma el inicio previsto para el **1 de febrero de 2027**. Hasta que la coordinación confirme expresamente el cierre y limpieza, todos los registros continúan siendo ficticios. El dashboard muestra un aviso persistente de fase de pruebas; no se desactiva automáticamente por fecha.
+
 ## Pacientes de prueba (excluir de cualquier análisis)
 
 | Código | Centro | Estado al 03/11/2026 | Alta |
