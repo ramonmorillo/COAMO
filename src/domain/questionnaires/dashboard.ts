@@ -13,6 +13,7 @@ import { effectiveStatus, type QuestionnaireAdministration, type StudyVisit } fr
 import type { IexpacScores } from './scoring';
 
 export type DashboardVisit = { id: string; patient_id: string; visit_type: string; status: string };
+export type DashboardAdministration = Pick<QuestionnaireAdministration, 'visit_id' | 'instrument_code' | 'status' | 'scores'>;
 export type DashboardPatient = { id: string; center_id: string };
 
 export type CompletionCounts = {
@@ -40,11 +41,11 @@ export function completionPercentage(c: CompletionCounts): number | null {
 export function questionnaireCompletion(
   patients: DashboardPatient[],
   visits: DashboardVisit[],
-  administrations: QuestionnaireAdministration[],
+  administrations: DashboardAdministration[],
 ): { total: CompletionCounts; byCenter: Record<string, CompletionCounts> } {
   const total = empty();
   const byCenter: Record<string, CompletionCounts> = {};
-  const adminByVisit = new Map<string, Map<InstrumentCode, QuestionnaireAdministration>>();
+  const adminByVisit = new Map<string, Map<InstrumentCode, DashboardAdministration>>();
   for (const a of administrations) {
     if (!adminByVisit.has(a.visit_id)) adminByVisit.set(a.visit_id, new Map());
     adminByVisit.get(a.visit_id)!.set(a.instrument_code, a);

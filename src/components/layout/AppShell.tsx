@@ -133,7 +133,7 @@ export function AppShell() {
           </Link>
           <nav className="main-nav" aria-label="Navegación principal">
             <NavLink to="/dashboard" className={navLinkClass}>
-              Inicio
+              Dashboard
             </NavLink>
             <NavLink to="/patients" end className={navLinkClass}>
               Pacientes
