@@ -42,7 +42,7 @@ export const PAIR_METRICS = [
 ] as const;
 const pairReasons = { valido: 'Par válido', no_cohorte: 'No candidato a cohorte', visitas_invalidas: 'Visitas ausentes, duplicadas, no realizadas o cronología inválida',
   fuera_ventana: 'VF fuera de ventana', ventana_desconocida: 'Ventana no confirmada', no_aplica: 'No aplicable al menos en una visita',
-  falta_registro: 'Falta registro o no completado', puntuacion_invalida: 'Puntuación ausente o fuera de rango', version_incompatible: 'Versión distinta o ausente' };
+  falta_registro: 'Falta registro o no completado', puntuacion_invalida: 'Puntuación ausente, fuera de rango o instrumento incompleto', version_incompatible: 'Versión distinta o ausente' };
 const pairCols = [
   flag('par_temporal_valido', 'V0/VF realizadas y en ventana del protocolo', 'Una basal y una final no anuladas, realizadas, fechas en orden y no futuras; ventana de 12 meses ±1 mes confirmada. Independiente de elegibilidad.'),
   col('par_temporal_estado', 'Estado de la comparación temporal', 'string', { values: pairReasons }),
@@ -68,6 +68,8 @@ export function pairIndicators(row: Row, visits: Row[], today: string): Row {
   for (const m of PAIR_METRICS) {
     const a = row[m.score + '_v0'], b = row[m.score + '_vf'];
     const validValue = (x: unknown) => typeof x === 'number' && Number.isFinite(x) && x >= m.min && x <= m.max;
+    const requiredItems = m.id === 'iexpac' ? ['iexpac_n_respondidos',11] as const : m.id === 'eq5d' ? ['eq5d_n_dimensiones',5] as const : m.id === 'vprn' || m.id === 'vpro' ? [m.prefix+'_n_respondidos',24] as const : null;
+    const completeItems = !requiredItems || (row[requiredItems[0]+'_v0'] === requiredItems[1] && row[requiredItems[0]+'_vf'] === requiredItems[1]);
     const s0 = row[m.prefix + '_estado_v0'], sf = row[m.prefix + '_estado_vf'];
     const instrument = ({ iexpac: 'IEXPAC', eq5d: 'EQ5D3L', vprn: 'VERITAS_PRN', vpro: 'VERITAS_PRO', evasaf: 'EVASAF' } as const)[m.prefix as 'iexpac' | 'eq5d' | 'vprn' | 'vpro' | 'evasaf'];
     const v0 = row[m.prefix + '_version_v0'];
@@ -82,7 +84,7 @@ export function pairIndicators(row: Row, visits: Row[], today: string): Row {
     else if (t !== 'valido') state = t;
     else if (s0 === 'not_applicable' || sf === 'not_applicable') state = 'no_aplica';
     else if (s0 !== 'completed' || sf !== 'completed') state = 'falta_registro';
-    else if (!validValue(a) || !validValue(b)) state = 'puntuacion_invalida';
+    else if (!validValue(a) || !validValue(b) || !completeItems) state = 'puntuacion_invalida';
     else if (!versions) state = 'version_incompatible';
     out['par_' + m.id + '_estado'] = state;
     out['par_' + m.id + '_valido'] = state === 'valido';
@@ -106,6 +108,18 @@ export function enrichAnalysis(datasets: Dataset[], raw: RawData, today: string)
   const long = datasets.find(d => d.id === 'long_visitas')!;
   long.columns.push(...eligibilityCols);
   long.rows = long.rows.map(r => ({ ...r, ...elig(r.study_code) }));
+  const evolution = datasets.find(d => d.id === 'evolucion')!;
+  const wideByStudy = new Map(wide.rows.map(r => [r.study_code, r]));
+  evolution.columns.push(...eligibilityCols.slice(0,3),
+    flag('par_v0_vf_valido', 'Comparación basal-final válida del indicador', 'Solo se evalúa en VF; ver indicadores técnicos WIDE.'),
+    col('delta_v0_vf_valido', 'Diferencia válida frente a V0', 'decimal', {rule:'Solo VF cuando par_v0_vf_valido = 1.'}));
+  evolution.rows = evolution.rows.map(r => {
+    const w = wideByStudy.get(r.study_code);
+    const m = PAIR_METRICS.find(metric => metric.score === r.indicador);
+    const flagValue = r.visit_type === 'final' && m ? w?.['par_'+m.id+'_valido'] ?? null : null;
+    return {...r, ...Object.fromEntries(eligibilityCols.slice(0,3).map(c => [c.name, w?.[c.name] ?? null])),
+      par_v0_vf_valido: flagValue, delta_v0_vf_valido: flagValue === true && m ? w?.['delta_'+m.id+'_valido'] ?? null : null};
+  });
   return datasets;
 }
 
@@ -198,7 +212,9 @@ export function analysisSyntax(wide: Dataset, importSyntax: string): Array<{ nam
     paired += 'TEMPORARY.\nSELECT IF (par_'+m.id+'_valido=1).\n';
     paired += m.id === 'prioridad' ? 'CROSSTABS /TABLES=cmo_prioridad_v0 BY cmo_prioridad_vf /CELLS=COUNT.\n' :
       'DESCRIPTIVES VARIABLES='+m.score+'_v0 '+m.score+'_vf delta_'+m.id+'_valido /STATISTICS=MEAN STDDEV MIN MAX.\n';
-    if (m.id === 'iexpac') paired += '* Opcional tras comprobar supuestos, tamaño muestral y aprobar SAP: ejecutar T-TEST pareada o Wilcoxon sobre los mismos pares.\n';
+    if (m.id === 'iexpac') paired += '* Opcional tras aprobar SAP y comprobar supuestos: quitar el asterisco y espacio inicial a las tres líneas del método elegido.\n' +
+      '* TEMPORARY.\n* SELECT IF (par_iexpac_valido=1).\n* T-TEST PAIRS=iexpac_global_v0 WITH iexpac_global_vf (PAIRED) /CRITERIA=CI(.95).\n' +
+      '* TEMPORARY.\n* SELECT IF (par_iexpac_valido=1).\n* NPAR TESTS /WILCOXON=iexpac_global_v0 WITH iexpac_global_vf (PAIRED).\n';
   }
   return [{ name:'analisis_descriptivo', syntax:importSyntax+descriptive }, { name:'analisis_datos_perdidos', syntax:importSyntax+missing }, { name:'analisis_basal_final', syntax:importSyntax+paired }];
 }

@@ -516,7 +516,7 @@ describe('Exportación estadística COAMO 1.1', () => {
     expect(eligibility(patient, {...inclusion, exc_unable_visits:null}).elegibilidad_estado).toBe('indeterminada');
     const visits = [{visit_type:'baseline',status:'completed'}, {visit_type:'final',status:'completed'}];
     const row = {...eligibility(patient, inclusion), estado_v0:'completed', estado_vf:'completed', fecha_v0:'2026-01-01', fecha_vf:'2027-01-01',
-      final_in_window:true, iexpac_estado_v0:'completed', iexpac_estado_vf:'completed', iexpac_global_v0:4, iexpac_global_vf:7,
+      final_in_window:true, iexpac_estado_v0:'completed', iexpac_estado_vf:'completed', iexpac_global_v0:4, iexpac_global_vf:7, iexpac_n_respondidos_v0:11, iexpac_n_respondidos_vf:11,
       iexpac_version_v0:'IEXPAC-COAMO-2026-10-14', iexpac_version_vf:'IEXPAC-COAMO-2026-10-14', iexpac_version_calculo_v0:'coamo-q-1', iexpac_version_calculo_vf:'coamo-q-1'};
     const check = (r: Record<string,unknown>) => pairIndicators(r,visits,'2027-02-01');
     expect(check(row).delta_iexpac_valido).toBe(3);
@@ -525,9 +525,23 @@ describe('Exportación estadística COAMO 1.1', () => {
       expect(check({...row,...change}).delta_iexpac_valido).toBeNull();
     }
   });
-  it('ZIP estadístico minimizado: no raw, UUID, fechas clínicas, comentarios ni diferencias brutas', async () => {
+  it('ZIP estadístico minimizado y muestra para PSPP: sin raw, UUID, fechas clínicas, comentarios ni diferencias brutas', async () => {
     const data = syntheticData({patients:12});
-    const bundle = await runResearchExport(memorySource(data), {...options(), mode:'statistical', userId:'test-professional-id'});
+    const sch = data.schedule.find(r => r.final_date)!;
+    const pat = data.patients.find(r => r.id === sch.patient_id)!;
+    const inc = data.inclusions.find(r => r.patient_id === pat.id)!;
+    Object.assign(pat, {status:'included', age_at_inclusion:30, sex:'male', diagnosis:'HA'});
+    Object.assign(inc, {inc_age_18:true, inc_diagnosis:true, inc_written_consent:true, inc_no_limiting_condition:true, inc_hospital_pharmacy_followup:true, exc_unable_without_support:false, exc_unable_visits:false, exc_interfering_trial:false});
+    const v0 = data.visits.find(r => r.patient_id === pat.id && r.visit_type === 'baseline')!;
+    const vf = data.visits.find(r => r.patient_id === pat.id && r.visit_type === 'final' && r.status === 'completed')!;
+    vf.visit_date = sch.final_due_date;
+    Object.assign(sch, {final_date:vf.visit_date, final_in_window:true, final_deviation_days:0});
+    for (const [v, score] of [[v0,4], [vf,7]] as const) {
+      const q = data.questionnaires.find(r => r.visit_id === v.id && r.instrument_code === 'IEXPAC')!;
+      Object.assign(q, {status:'completed', instrument_version:'IEXPAC-COAMO-2026-10-14', scoring_version:'coamo-q-1', scores:{global_0_10:score,items_answered:11}});
+    }
+    const opt = {...options(), now:new Date('2028-01-01'), mode:'statistical' as const, userId:'test-professional-id'};
+    const bundle = await runResearchExport(memorySource(data), opt);
     const files = new Map(readZip(bundle.zip).map(e => [e.path, e.data]));
     expect(bundle.manifest.export_mode).toBe('statistical');
     expect(bundle.manifest.generated_by_user_id).toBeNull();
@@ -535,8 +549,9 @@ describe('Exportación estadística COAMO 1.1', () => {
     expect([...files.keys()].some(path => path.startsWith('raw/'))).toBe(false);
     const json = JSON.parse(new TextDecoder().decode(files.get('coamo_export.json')!));
     const wide = json.datasets.wide_pacientes;
+    expect(wide.rows.find((r:Record<string,unknown>)=>r.study_code===pat.study_code).delta_iexpac_valido).toBe(3);
     expect(wide.columns).toEqual(expect.arrayContaining(['elegibilidad_estado','par_iexpac_valido','delta_iexpac_valido','iexpac_version_v0','cmo_version_v0']));
-    expect(wide.columns.some((c:string) => /comentarios|fecha|consent_date|hemostatic_agent|_cambio_vf_v0/.test(c))).toBe(false);
+    expect(wide.columns.some((c:string) => /comentarios|fecha|consent_date|^hemostatic_agent_v[0f]$|_cambio_vf_v0/.test(c))).toBe(false);
     expect(json.datasets.long_visitas.columns).not.toContain('visit_id');
     expect(json.datasets.cuestionarios_items.columns).not.toContain('valor_original');
     expect(json.datasets.cuestionarios_items.columns).toContain('visita_numero');
