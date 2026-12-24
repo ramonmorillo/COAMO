@@ -5,29 +5,32 @@ import { ErrorState } from '../components/common/ErrorState';
 import { LoadingState } from '../components/ui/LoadingState';
 import { Notice } from '../components/ui/Notice';
 import { PageHeader } from '../components/ui/PageHeader';
-import { CENTER_ROLE_LABEL, patientCodePrefix, type CoamoCenter } from '../services/centerDisplay';
-import { countMembershipsByCenter, getOwnProfile, listVisibleCenters } from '../services/coamoDataService';
+import { CENTER_ROLE_LABEL, patientCodePrefix, type CenterMember, type CoamoCenter } from '../services/centerDisplay';
+import { getOwnProfile, listActiveMembersByCenter, listVisibleCenters } from '../services/coamoDataService';
 
 export function CentersPage() {
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [centers, setCenters] = useState<CoamoCenter[]>([]);
-  const [memberCounts, setMemberCounts] = useState<Record<string, number>>({});
+  const [membersByCenter, setMembersByCenter] = useState<Record<string, CenterMember[]>>({});
   const [isCoordinator, setIsCoordinator] = useState(false);
 
   useEffect(() => {
     let mounted = true;
     void (async () => {
-      const [profileResult, centersResult, countsResult] = await Promise.all([
+      const [profileResult, centersResult] = await Promise.all([
         getOwnProfile(),
         listVisibleCenters(),
-        countMembershipsByCenter(),
       ]);
+      const coordinator = profileResult.data?.role === 'coordinator';
+      const membersResult = coordinator && !profileResult.errorMessage && !centersResult.errorMessage
+        ? await listActiveMembersByCenter()
+        : { data: {}, errorMessage: null };
       if (!mounted) return;
-      setErrorMessage(profileResult.errorMessage ?? centersResult.errorMessage ?? countsResult.errorMessage);
-      setIsCoordinator(profileResult.data?.role === 'coordinator');
+      setErrorMessage(profileResult.errorMessage ?? centersResult.errorMessage ?? membersResult.errorMessage);
+      setIsCoordinator(coordinator);
       setCenters(centersResult.data);
-      setMemberCounts(countsResult.data);
+      setMembersByCenter(membersResult.data);
       setLoading(false);
     })();
     return () => {
@@ -60,13 +63,14 @@ export function CentersPage() {
                   <th scope="col">Centro</th>
                   <th scope="col">Función</th>
                   <th scope="col">Código de paciente</th>
-                  {isCoordinator ? <th scope="col">Profesionales</th> : null}
+                  {isCoordinator ? <th scope="col">Investigadores asociados</th> : null}
                   {isCoordinator ? <th scope="col">Estado</th> : null}
                 </tr>
               </thead>
               <tbody>
                 {centers.map((center) => {
                   const prefix = patientCodePrefix(center);
+                  const members = membersByCenter[center.id] ?? [];
                   return (
                     <tr key={center.id}>
                       <td>
@@ -76,7 +80,20 @@ export function CentersPage() {
                       </td>
                       <td>{CENTER_ROLE_LABEL[center.center_role]}</td>
                       <td>{prefix ? <code>{prefix}NNNN</code> : '—'}</td>
-                      {isCoordinator ? <td>{memberCounts[center.id] ?? 0}</td> : null}
+                      {isCoordinator ? (
+                        <td>
+                          <strong>{members.length} {members.length === 1 ? 'profesional activo' : 'profesionales activos'}</strong>
+                          {members.length > 0 ? (
+                            <ul style={{ margin: '0.25rem 0 0', paddingLeft: '1.1rem' }}>
+                              {members.map((member) => (
+                                <li key={member.id}>{member.name ?? <em>Nombre pendiente de completar</em>}</li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <div style={{ color: 'var(--iris-muted)', marginTop: '0.25rem' }}>Sin investigadores activos asignados</div>
+                          )}
+                        </td>
+                      ) : null}
                       {isCoordinator ? <td>{center.is_active ? 'Activo' : 'Inactivo'}</td> : null}
                     </tr>
                   );

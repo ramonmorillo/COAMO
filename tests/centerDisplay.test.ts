@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { patientCodePrefix, sortCenters, summarizeCenters, type CoamoCenter } from '../src/services/centerDisplay';
+import { groupActiveMembersByCenter, patientCodePrefix, sortCenters, summarizeCenters, type CoamoCenter } from '../src/services/centerDisplay';
 
 const center = (overrides: Partial<CoamoCenter>): CoamoCenter => ({
   id: overrides.code ?? 'x',
@@ -51,5 +51,35 @@ describe('summarizeCenters', () => {
         center({ code: 'OFF', is_active: false }),
       ]),
     ).toEqual({ recruiting: 2, consulting: 1, inactive: 1 });
+  });
+});
+
+describe('groupActiveMembersByCenter', () => {
+  it('agrupa por centro, ordena por nombre y excluye inactivos y perfiles no visibles', () => {
+    const result = groupActiveMembersByCenter(
+      [
+        { center_id: 'a', profile_id: '2' },
+        { center_id: 'a', profile_id: '1' },
+        { center_id: 'a', profile_id: '3' },
+        { center_id: 'a', profile_id: '4' },
+        { center_id: 'b', profile_id: '1' },
+        { center_id: 'a', profile_id: '2' },
+        { center_id: 'c', profile_id: 'missing' },
+      ],
+      [
+        { id: '1', full_name: ' Ana ', is_active: true },
+        { id: '2', full_name: 'Zoe', is_active: true },
+        { id: '3', full_name: 'Inactivo', is_active: false },
+        { id: '4', full_name: '  ', is_active: true },
+      ],
+    );
+    expect(result).toEqual({
+      a: [{ id: '1', name: 'Ana' }, { id: '2', name: 'Zoe' }, { id: '4', name: null }],
+      b: [{ id: '1', name: 'Ana' }],
+    });
+  });
+
+  it('devuelve un directorio vacío si no hay perfiles activos', () => {
+    expect(groupActiveMembersByCenter([], [])).toEqual({});
   });
 });
