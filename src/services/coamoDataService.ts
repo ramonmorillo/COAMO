@@ -2,7 +2,7 @@
 // El control de acceso real lo hace la RLS; el rol solo decide qué se MUESTRA.
 
 import { supabase } from '../lib/supabase';
-import { sortCenters, type CoamoCenter } from './centerDisplay';
+import { groupActiveMembersByCenter, sortCenters, type CenterMember, type CenterMemberProfile, type CenterMembership, type CoamoCenter } from './centerDisplay';
 
 export type CoamoRole = 'investigator' | 'coordinator';
 
@@ -47,4 +47,23 @@ export async function countMembershipsByCenter(): Promise<Result<Record<string, 
     counts[row.center_id] = (counts[row.center_id] ?? 0) + 1;
   }
   return { data: counts, errorMessage: null };
+}
+
+/** Directorio de coordinación, sujeto a las políticas RLS vigentes de COAMO. */
+export async function listActiveMembersByCenter(): Promise<Result<Record<string, CenterMember[]>>> {
+  if (!supabase) return { data: {}, errorMessage: 'Supabase no está configurado.' };
+
+  const [memberships, profiles] = await Promise.all([
+    supabase.from('coag_center_memberships').select('center_id,profile_id'),
+    supabase.from('coag_profiles').select('id,full_name,is_active').eq('is_active', true),
+  ]);
+  const error = memberships.error ?? profiles.error;
+  if (error) return { data: {}, errorMessage: error.message };
+  return {
+    data: groupActiveMembersByCenter(
+      (memberships.data ?? []) as CenterMembership[],
+      (profiles.data ?? []) as CenterMemberProfile[],
+    ),
+    errorMessage: null,
+  };
 }
