@@ -144,7 +144,7 @@ def validate_folder(root):
             csv_path = os.path.join(dirpath, csv_name)
             escape_problems = []
             if csv_name.endswith("_spss.csv"):
-                escape_problems = check_escaped_copy(csv_path, sps_path[:-4] + ".csv", delimiter)
+                escape_problems = check_escaped_copy(csv_path, os.path.join(dirpath, csv_name.replace('_spss.csv', '.csv')), delimiter)
             with tempfile.TemporaryDirectory() as tmp:
                 shutil.copy(csv_path, os.path.join(tmp, os.path.basename(csv_path)))
                 sav = os.path.join(tmp, "out.sav")
@@ -158,6 +158,10 @@ def validate_folder(root):
                     with open(os.path.join(tmp, "out.txt"), encoding="utf-8", errors="replace") as fh:
                         log += fh.read()
                 pspp_issues = [l for l in log.splitlines() if "error" in l.lower() or "warning" in l.lower() or "aviso" in l.lower()]
+                if f.startswith('analisis_'):
+                    # En análisis exploratorio puede haber cero pares o toda una variable perdida.
+                    # No ocultar errores de sintaxis; el importador independiente sigue exigiendo cero avisos.
+                    pspp_issues = [l for l in pspp_issues if 'error' in l.lower()]
                 if proc.returncode != 0 or pspp_issues or not os.path.exists(sav):
                     results.append((os.path.relpath(sps_path, root), "FALLO", [f"PSPP rc={proc.returncode}"] + pspp_issues[:10]))
                     continue

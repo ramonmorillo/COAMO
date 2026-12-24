@@ -31,7 +31,7 @@ function downloadBinaryFile(fileName: string, data: Uint8Array, mime: string) {
   URL.revokeObjectURL(url);
 }
 
-export async function exportResearchDataBundle(format: ExportFormat = 'standard', onProgress?: (step: string) => void): Promise<ExportOutcome> {
+export async function exportResearchDataBundle(format: ExportFormat = 'standard', onProgress?: (step: string) => void, mode: 'full' | 'statistical' = 'full'): Promise<ExportOutcome> {
   if (!supabase) {
     return { success: false, errorMessage: 'Supabase no está configurado. No se puede exportar.', fileName: null };
   }
@@ -42,6 +42,7 @@ export async function exportResearchDataBundle(format: ExportFormat = 'standard'
       {
         dialect: format === 'spanish_excel' ? SPANISH_EXCEL_DIALECT : STANDARD_DIALECT,
         bom: true,
+        mode,
         appVersion: typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'desconocida',
         userId: userData.user?.id ?? null,
       },
@@ -54,7 +55,7 @@ export async function exportResearchDataBundle(format: ExportFormat = 'standard'
       success: true,
       errorMessage: null,
       fileName: bundle.fileName,
-      summary: `${bundle.fileName}: ${m.scope.patients} pacientes, ${m.scope.visits} visitas, ${m.source_tables.length} tablas conciliadas con la base de datos y ${m.files.length} ficheros verificados.${issues > 0 ? ` ${m.integrity.errors} errores y ${m.integrity.to_review} valores a revisar (ver analisis/incidencias_integridad.csv).` : ''}${m.warnings.length > 0 ? ` Avisos: ${m.warnings.join(' ')}` : ''}`,
+      summary: `${bundle.fileName}: ${m.scope.patients} pacientes, ${m.scope.visits} visitas, ${m.source_tables.length} tablas conciliadas con la base de datos y ${m.files.length} ficheros verificados.${issues > 0 ? ` ${m.integrity.errors} errores y ${m.integrity.to_review} valores a revisar (${m.integrity.detail_file ? 'ver ' + m.integrity.detail_file : 'revisar exportación completa'}).` : ''}${m.warnings.length > 0 ? ` Avisos: ${m.warnings.join(' ')}` : ''}`,
     };
   } catch (error) {
     // Nunca se descarga un paquete parcial: cualquier fallo aborta la exportación entera.

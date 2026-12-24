@@ -13,7 +13,8 @@
 
 import { ALL_CLINICAL_FIELDS, CLINICAL_SCHEMA_VERSION, COMPLEMENT_MIGRATION, fieldApplies, type ClinicalField, type Diagnosis } from '../../domain/clinicalSchema';
 import { INSTRUMENT_CODES, INSTRUMENTS, VERITAS_INTERPRETATION_TEXT, instrumentItems, type InstrumentCode } from '../../domain/questionnaires/instruments';
-import { activatesException, DIMENSION_LABEL, STRAT_VARIABLES, STRATIFICATION_MODEL_VERSION } from '../../domain/stratification';
+import { STRATIFICATION_MODELS } from '../../domain/stratificationModel';
+import { activatesException, DIMENSION_LABEL, STRAT_VARIABLES } from '../../domain/stratification';
 import {
   DIAGNOSIS_LABEL, MODALITY_LABEL, QUESTIONNAIRE_SUPPORT_LABEL, SEX_LABEL, STATUS_LABEL, STATUS_REASON_LABEL, VISIT_STATUS_LABEL, VISIT_TYPE_LABEL,
 } from '../../domain/study';
@@ -23,7 +24,7 @@ import type { ColumnSpec, ColumnType, Dataset } from './spec';
 
 /** Algoritmos aplicados por la BD (para el manifiesto). */
 export const QUESTIONNAIRE_SCORING_VERSION = 'coamo-q-1 (IEXPAC, EQ-5D-3L, EVASAF) / coamo-q-2 (VERITAS-PRN y VERITAS-Pro: total) — coag_private.questionnaire_scores; ver columna scoring_version de cada registro';
-export const STRATIFICATION_SCORING_VERSION = `${STRATIFICATION_MODEL_VERSION} (coag_private.stratification_result; ver columna model_version)`;
+export const STRATIFICATION_SCORING_VERSION = 'Versiones registradas en model_version (coag_private.stratification_result); ver inventario del manifiesto.';
 
 // ── Tablas a leer ──────────────────────────────────────────────────────────
 
@@ -432,7 +433,7 @@ export function buildDatasets(raw: RawData, todayIso: string): BuildResult {
       rows: raw.questionnaires,
     },
     {
-      id: 'estratificaciones', folder: 'raw', title: `Estratificaciones CMO (${STRATIFICATION_MODEL_VERSION})`, grain: 'Una estratificación por visita', key: ['id'],
+      id: 'estratificaciones', folder: 'raw', title: 'Estratificaciones CMO (versión del registro)', grain: 'Una estratificación por visita', key: ['id'],
       columns: [
         c('id', 'Identificador de la estratificación (UUID)', 'string', 'coag_stratifications.id'),
         c('visit_id', 'Identificador de la visita (UUID)', 'string', 'coag_stratifications.visit_id'),
@@ -533,6 +534,9 @@ export function buildDatasets(raw: RawData, todayIso: string): BuildResult {
       const p = Q_PREFIX[code];
       const name = INSTRUMENTS[code].shortName;
       return [
+        c(`${p}_version${suffix}`, `${name}: versión del instrumento${visitLabel}`, 'string', 'coag_questionnaire_administrations.instrument_version', { instrument: name, visit }),
+        c(`${p}_version_calculo${suffix}`, `${name}: versión del cálculo${visitLabel}`, 'string', 'coag_questionnaire_administrations.scoring_version', { instrument: name, visit }),
+        c(`${p}_revision${suffix}`, `${name}: revisión${visitLabel}`, 'integer', 'coag_questionnaire_administrations.revision', { instrument: name, visit }),
         c(`${p}_estado${suffix}`, `${name}: estado${visitLabel}`, 'string', 'coag_questionnaire_administrations.status', { instrument: name, visit, values: QSTATUS_VALUES, notes: 'Vacío = sin registro en la visita (pendiente de iniciar).' }),
         c(`${p}_motivo${suffix}`, `${name}: motivo no aplicable / no realizado${visitLabel}`, 'string', 'coag_questionnaire_administrations.status_reason_code', { instrument: name, visit, values: QREASON_VALUES }),
         ...Q_METRICS[code].map((m) => c(`${p}_${m.suffix}${suffix}`, `${m.label}${visitLabel}`, m.type, 'coag_questionnaire_administrations.scores', { instrument: name, visit, rule: `${m.rule} Calculado por la BD (${QUESTIONNAIRE_SCORING_VERSION}).` })),
@@ -546,6 +550,9 @@ export function buildDatasets(raw: RawData, todayIso: string): BuildResult {
     for (const code of INSTRUMENT_CODES) {
       const p = Q_PREFIX[code];
       const a = byCode?.get(code);
+      out[`${p}_version${suffix}`] = a?.instrument_version ?? null;
+      out[`${p}_version_calculo${suffix}`] = a?.scoring_version ?? null;
+      out[`${p}_revision${suffix}`] = a?.revision ?? null;
       out[`${p}_estado${suffix}`] = a?.status ?? null;
       out[`${p}_motivo${suffix}`] = a?.status_reason_code ?? null;
       for (const m of Q_METRICS[code]) out[`${p}_${m.suffix}${suffix}`] = a ? scoreValue(a.scores, m.key, m.type) : null;
@@ -558,6 +565,8 @@ export function buildDatasets(raw: RawData, todayIso: string): BuildResult {
   };
 
   const strataColumns = (suffix: string, visitLabel: string, visit?: string): ColumnSpec[] => [
+    c(`cmo_version${suffix}`, `Versión del modelo CMO${visitLabel}`, 'string', 'coag_stratifications.model_version', { visit }),
+    c(`cmo_revision${suffix}`, `Revisión CMO${visitLabel}`, 'integer', 'coag_stratifications.revision', { visit }),
     c(`cmo_estado${suffix}`, `Estratificación CMO: estado${visitLabel}`, 'string', 'coag_stratifications.status', { visit, values: STRAT_STATUS_VALUES, notes: 'Vacío = sin estratificación en la visita.' }),
     c(`cmo_puntuacion${suffix}`, `Puntuación CMO total${visitLabel}`, 'integer', 'coag_stratifications.score', { visit }),
     c(`cmo_puntuacion_min${suffix}`, `Puntuación CMO mínima posible${visitLabel}`, 'integer', 'coag_stratifications.score_min', { visit }),
@@ -569,6 +578,8 @@ export function buildDatasets(raw: RawData, todayIso: string): BuildResult {
   const strataValues = (visitId: string | null, suffix: string): Row => {
     const s = visitId ? strataByVisit.get(visitId) : undefined;
     return {
+      [`cmo_version${suffix}`]: s?.model_version ?? null,
+      [`cmo_revision${suffix}`]: s?.revision ?? null,
       [`cmo_estado${suffix}`]: s?.status ?? null,
       [`cmo_puntuacion${suffix}`]: s?.score ?? null,
       [`cmo_puntuacion_min${suffix}`]: s?.score_min ?? null,
@@ -687,7 +698,7 @@ export function buildDatasets(raw: RawData, todayIso: string): BuildResult {
     { name: 'vpro_total_cambio_vf_v0', label: 'Cambio en VERITAS-Pro total (VF − V0; negativo = descenso de la puntuación = cambio hacia mayor adherencia)', from: 'vpro_total', type: 'integer' },
   ];
   for (const ch of changeVars) {
-    wideColumns.push(c(ch.name, ch.label, ch.type, 'derivada', { rule: `${ch.from}_vf − ${ch.from}_v0; vacío si falta alguno (solo pares completos). Redondeo a 4 decimales.` }));
+    wideColumns.push(c(ch.name, ch.label, ch.type, 'derivada', { rule: `${ch.from}_vf − ${ch.from}_v0; vacío si falta alguno; diferencia bruta, NO garantiza comparabilidad. Usar par_*_valido y delta_*_valido para análisis. Redondeo a 4 decimales.` }));
   }
 
   const wideRows = [...raw.patients]
@@ -770,6 +781,7 @@ export function buildDatasets(raw: RawData, todayIso: string): BuildResult {
         visit_type: visit?.visit_type ?? null,
         instrument_code: q.instrument_code,
         instrument_version: q.instrument_version,
+        scoring_version: q.scoring_version,
         status: q.status,
         item,
         valor: typeof value === 'number' && Number.isFinite(value) ? value : null,
@@ -814,7 +826,7 @@ export function buildDatasets(raw: RawData, todayIso: string): BuildResult {
         dimension: variable?.dimension ?? null,
         respuesta: answerText,
         // Solo se vacía si la respuesta ACTIVA la excepción (edad < 18, terapia avanzada): la edad 18-50 / > 50 sí puntúa.
-        puntos: activatesException(variable, answerText as string | null) ? null : (option?.points ?? null),
+        puntos: !STRATIFICATION_MODELS[String(s.model_version)] || STRATIFICATION_MODELS[String(s.model_version)].excludedVariables.includes(question) || activatesException(variable, answerText as string | null) ? null : (option?.points ?? null),
         sugerencia: suggested,
         sugerencia_origen: suggestion?.from === undefined || suggestion?.from === null ? null : String(suggestion.from),
         coincide_con_sugerencia: suggested !== null && answerText !== null ? suggested === answerText : null,
@@ -859,7 +871,8 @@ export function buildDatasets(raw: RawData, todayIso: string): BuildResult {
       const value = ind.value(r);
       const base = baseByPatient.get(v.patient_id as string) ?? null;
       const baseValue = base ? ind.value(base) : null;
-      const sameVersion = base !== null && ind.version(base) === ind.version(r);
+      const version = ind.version(r);
+      const sameVersion = base !== null && version !== null && !version.includes('—') && version.length > 0 && ind.version(base) === version;
       const isBaseline = base === r;
       evolutionRows.push({
         study_code: studyCodeOfPatient(v.patient_id),
@@ -916,6 +929,7 @@ export function buildDatasets(raw: RawData, todayIso: string): BuildResult {
         c('visit_type', 'Tipo de visita', 'string', 'coag_visits.visit_type', { values: VISIT_TYPE_LABEL }),
         c('instrument_code', 'Instrumento', 'string', 'coag_questionnaire_administrations.instrument_code'),
         c('instrument_version', 'Versión del instrumento', 'string', 'coag_questionnaire_administrations.instrument_version'),
+        c('scoring_version', 'Versión del cálculo', 'string', 'coag_questionnaire_administrations.scoring_version'),
         c('status', 'Estado de cumplimentación', 'string', 'coag_questionnaire_administrations.status', { values: QSTATUS_VALUES }),
         c('item', 'Ítem (clave original)', 'string', 'coag_questionnaire_administrations.responses (clave)'),
         c('valor', 'Código de respuesta', 'integer', 'coag_questionnaire_administrations.responses (valor)', { notes: 'VERITAS: código de posición (1 Siempre … 5 Nunca), no puntuación. EQ-5D-3L: 1-3 (1 = sin problemas); vas 0-100.' }),
@@ -938,7 +952,7 @@ export function buildDatasets(raw: RawData, todayIso: string): BuildResult {
         c('variable_modelo', 'Variable del modelo SEFH v2.0', 'string', 'derivada', { rule: 'Nombre de la variable en el modelo (src/domain/stratification.ts).' }),
         c('dimension', 'Dimensión', 'string', 'derivada', { values: DIMENSION_LABEL }),
         c('respuesta', 'Respuesta (código de opción)', 'string', 'coag_stratifications.answers (valor)', { notes: 'Vacío = sin responder (no equivale a 0 puntos).' }),
-        c('puntos', 'Puntos de la respuesta', 'integer', 'derivada', { rule: `Puntos de la opción en el modelo ${STRATIFICATION_MODEL_VERSION}. Vacío si no hay respuesta o la pregunta activa una excepción (no puntúa). La puntuación oficial es la de la BD (coag_stratifications.score).` }),
+        c('puntos', 'Puntos de la respuesta', 'integer', 'derivada', { rule: `Puntos de la opción en la versión model_version del registro. Vacío si la versión es desconocida, la variable está excluida, no hay respuesta o la pregunta activa una excepción (no puntúa). La puntuación oficial es la de la BD (coag_stratifications.score).` }),
         c('sugerencia', 'Propuesta desde los datos clínicos (código)', 'string', 'coag_stratifications.suggestions'),
         c('sugerencia_origen', 'Procedencia de la propuesta', 'string', 'coag_stratifications.suggestions'),
         c('coincide_con_sugerencia', 'La respuesta coincide con la propuesta', 'boolean', 'derivada', { values: YES_NO, rule: 'Vacío si falta la respuesta o la propuesta.' }),

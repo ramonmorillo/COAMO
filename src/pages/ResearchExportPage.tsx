@@ -11,6 +11,7 @@ import { exportResearchDataBundle, type ExportFormat } from '../services/researc
 export function ResearchExportPage() {
   const [profile, setProfile] = useState<CoamoProfile | null>(null);
   const [format, setFormat] = useState<ExportFormat>('standard');
+  const [mode, setMode] = useState<'full' | 'statistical'>('statistical');
   const [exporting, setExporting] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
   const [message, setMessage] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
@@ -22,7 +23,7 @@ export function ResearchExportPage() {
   const run = async () => {
     setExporting(true);
     setMessage(null);
-    const result = await exportResearchDataBundle(format, setProgress);
+    const result = await exportResearchDataBundle(format, setProgress, mode);
     setProgress(null);
     setExporting(false);
     setMessage(result.success
@@ -37,7 +38,7 @@ export function ResearchExportPage() {
       <PageHeader
         eyebrow="Investigación"
         title="Exportación de datos"
-        description="Paquete completo de la base de investigación: tablas íntegras, formatos largo y ancho, respuestas por ítem, diccionario, sintaxis SPSS, Excel, JSON y manifiesto verificado."
+        description="Exportación de investigación y análisis estadístico: bases longitudinales y por paciente, diccionario, sintaxis SPSS, Excel, JSON y verificación."
       />
 
       <Notice tone="info" title={isCoordinator ? 'Ámbito: todos los centros COAMO' : 'Ámbito: tus centros'}>
@@ -48,6 +49,14 @@ export function ResearchExportPage() {
 
       <section className="card" aria-labelledby="research-export">
         <h2 id="research-export">Paquete de investigación (ZIP)</h2>
+        <fieldset className="coamo-fieldset">
+          <legend>Tipo de exportación</legend>
+          <div className="radio-row">
+            <label className="radio-inline"><input type="radio" name="mode" checked={mode === 'statistical'} onChange={() => setMode('statistical')} disabled={exporting} /> Estadística (recomendada)</label>
+            <label className="radio-inline"><input type="radio" name="mode" checked={mode === 'full'} onChange={() => setMode('full')} disabled={exporting} /> Completa (auditoría)</label>
+          </div>
+          <p className="help-text">{mode === 'statistical' ? 'Bases WIDE/LONG y respuestas codificadas; sin textos libres, fechas clínicas exactas ni UUID internos. Los datos siguen seudonimizados.' : 'Conserva las tablas originales y los textos registrados; uso restringido al equipo investigador.'}</p>
+        </fieldset>
         <fieldset className="coamo-fieldset">
           <legend>Formato de los CSV</legend>
           <div className="radio-row">
@@ -76,17 +85,18 @@ export function ResearchExportPage() {
             <strong>Verificada antes de entregar:</strong> cada CSV se relee celda a celda; el ZIP se relee comprobando CRC y huellas SHA-256
             (manifest.json).
           </li>
-          <li>
+          {mode === 'statistical' ? <li><strong>Contenido estadístico:</strong> WIDE, LONG, ítems de cuestionarios y respuestas CMO, elegibilidad, indicadores de pares válidos V0/VF, versiones, diccionario, tres guiones SPSS de análisis y archivos Excel/JSON.</li> : <li>
             <strong>Contenido:</strong> raw/ (centros, pacientes, inclusión, visitas, datos clínicos, cuestionarios, estratificaciones, ventana de la
             visita final, evolución farmacéutica, catálogo y registros de actuaciones con fecha prevista, fecha real y visita de origen); analisis/
             (LONG por visita, WIDE por paciente con V0/VF, evolución longitudinal por indicador con diferencia frente a basal, ítems de cuestionarios,
             respuestas de la estratificación, incidencias de integridad); diccionario de variables; .sps por fichero; Excel (con hoja «indice» que
             relaciona los bloques Pacientes, Visitas, Estratificación, Actuaciones, Cuestionarios, Evolución y Diccionario) y JSON.
-          </li>
+          </li>}
           <li>
             Formato «Excel España»: los textos que empiezan por =, +, −, @ o apóstrofo llevan un apóstrofo delante para que la hoja de cálculo no los
             ejecute como fórmula (protección frente a inyección). El formato estándar (SPSS, R, Stata) y el Excel del paquete conservan el texto exacto.
           </li>
+          <li><strong>Comparaciones:</strong> los pares válidos exigen elegibilidad técnica, visitas realizadas en ventana, puntuaciones válidas y versiones compatibles. La población definitiva se fijará en el plan estadístico.</li>
           <li>Ausente = celda vacía, nunca 0 ni −999. Las puntuaciones son las calculadas por la base de datos (no se recalculan al exportar).</li>
           <li>Formato {EXPORT_FORMAT_VERSION}. La descarga se genera en el navegador y no queda registrada en la auditoría (limitación conocida).</li>
         </ul>
