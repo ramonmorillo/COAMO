@@ -16,9 +16,10 @@ import { buildDatasets, EXCLUDED_COLUMNS, QUESTIONNAIRE_SCORING_VERSION, STRATIF
 import { ExportIntegrityError, readWholeTable, type DataSource, type TableResult } from './reader';
 import { assertValidColumnNames, MISSING_CODE_NOTE, serializeCell, type ColumnSpec, type Dataset } from './spec';
 import { buildSpsSyntax, escapeForSpss, spssFormatFor, type SpssFormat } from './spss';
+import { analysisSyntax, enrichAnalysis, observedVersions, statisticalDatasets } from './statistical';
 import { buildZip, readZip, type ZipEntry } from './zip';
 
-export const EXPORT_FORMAT_VERSION = 'coamo-export-1.0';
+export const EXPORT_FORMAT_VERSION = 'coamo-export-1.1';
 const XLSX_CELL_LIMIT = 32767;
 
 export type ExportOptions = {
@@ -28,13 +29,16 @@ export type ExportOptions = {
   appVersion: string;
   userId: string | null;
   now?: Date;
+  mode?: 'full' | 'statistical';
 };
 
-export type ManifestTable = { table: string; db_count: number; exported_rows: number; pages: number; ok: boolean };
+export type ManifestTable = { table: string; db_count: number; read_rows: number; exported_rows: number; pages: number; ok: boolean };
 export type ManifestFile = { path: string; bytes: number; sha256: string; rows?: number };
 
 export type ExportManifest = {
   format_version: string;
+  export_mode: 'full' | 'statistical';
+  observed_versions: ReturnType<typeof observedVersions>;
   export_id: string;
   generated_at: string;
   generated_by_user_id: string | null;
@@ -50,7 +54,7 @@ export type ExportManifest = {
   datasets: Array<{ id: string; folder: string; title: string; grain: string; rows: number; columns: number }>;
   files: ManifestFile[];
   excluded_columns: typeof EXCLUDED_COLUMNS;
-  integrity: { errors: number; to_review: number; detail_file: string };
+  integrity: { errors: number; to_review: number; detail_file: string | null };
   verification: { csv_roundtrip: 'ok'; zip_crc: 'ok'; source_counts: 'ok' };
   warnings: string[];
   missing_values: string;
@@ -198,7 +202,7 @@ export const WORKBOOK_INDEX: Array<[bloque: string, hojas: string, clave: string
   ['INCIDENCIAS', 'incidencias_integridad', 'tipo + registro_id', 'Errores y valores a revisar detectados en la extracción.'],
 ];
 
-function buildWorkbook(serialized: Serialized[], dictionary: Array<Record<string, unknown>>, manifestRows: string[][], warnings: string[]): Uint8Array {
+function buildWorkbook(serialized: Serialized[], dictionary: Array<Record<string, unknown>>, manifestRows: string[][], warnings: string[], statistical = false): Uint8Array {
   const wb = XLSX.utils.book_new();
   const usedNames = new Set<string>();
   const sheetName = (base: string) => {
@@ -209,7 +213,7 @@ function buildWorkbook(serialized: Serialized[], dictionary: Array<Record<string
     return name;
   };
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(manifestRows), sheetName('metadatos'));
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['bloque', 'hojas', 'clave', 'contenido'], ...WORKBOOK_INDEX]), sheetName('indice'));
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['bloque', 'hojas', 'clave', 'contenido'], ...(statistical ? serialized.map(({ dataset: d }) => [d.id, d.id, d.key.join(' + '), d.title]) : WORKBOOK_INDEX)]), sheetName('indice'));
   XLSX.utils.book_append_sheet(
     wb,
     XLSX.utils.aoa_to_sheet([DICTIONARY_COLUMNS.map((c) => c.name), ...dictionary.map((r) => DICTIONARY_COLUMNS.map((c) => (r[c.name] as string | null) ?? ''))]),
@@ -242,7 +246,7 @@ function buildWorkbook(serialized: Serialized[], dictionary: Array<Record<string
   return new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx', compression: true }) as ArrayLike<number>);
 }
 
-const README = (m: ExportManifest) => `COAMO · Exportación de investigación
+const README = (m: ExportManifest) => m.export_mode === 'statistical' ? `COAMO · Exportación estadística minimizada\n\nWIDE: una fila por paciente; LONG: una fila por visita; cuestionarios y CMO por respuesta.\nEnlace paciente study_code; enlace visita study_code + visita_numero (solo dentro de la extracción).\nSin fechas clínicas exactas, UUID internos, texto libre ni registros raw. Se conservan categorías y variables numéricas del protocolo; códigos fuera del vocabulario se dejan vacíos o se detiene la descarga si afectan una clave.\nDatos seudonimizados, NO anónimos: edad, diagnóstico y centro pueden reidentificar. Custodiar según protocolo.\n\nCriterios técnicos: elegibilidad_estado y cohorte_analitica (no población definitiva del SAP).\npar_temporal_valido exige V0/VF realizadas y VF dentro de ventana. par_*_valido exige además cohorte, puntuaciones válidas y versiones iguales. delta_*_valido solo existe para pares válidos; EVASAF es descriptiva no validada.\nSPSS: ejecutar .sps de importación o analisis_descriptivo.sps, analisis_datos_perdidos.sps y analisis_basal_final.sps desde analisis/. Cada script incorpora su importación.\nNo se imputan valores, no se realizan pruebas inferenciales automáticamente. Revisar SAP y régimen, aplicabilidad, pérdidas y cambios de versión.\nVersiones observadas e incidencias agregadas: manifest.json. Diccionario: diccionario_variables.csv.\n` : `COAMO · Exportación de investigación
 Formato ${m.format_version} · generada ${m.generated_at} · id ${m.export_id}
 
 CONTENIDO
@@ -265,6 +269,8 @@ VALORES PERDIDOS
 
 SPSS
   Cada CSV tiene su .sps en la misma carpeta. Abra el .sps, ajuste la ruta con CD si es necesario y ejecútelo.
+  En analisis/: analisis_descriptivo.sps, analisis_datos_perdidos.sps y analisis_basal_final.sps (importación incluida).
+  Diferencias brutas para auditoría; utilizar par_*_valido y delta_*_valido para comparaciones válidas. Revisar SAP; sin imputación ni inferencia automática.
 
 CSV
   UTF-8${m.csv.bom ? ' con BOM' : ''}, separador «${m.csv.delimiter}», decimal «${m.csv.decimal}», comillas RFC 4180. Los saltos de línea de los textos se conservan entre comillas.
@@ -294,10 +300,14 @@ export async function buildExportBundle(raw: RawData, results: TableResult<unkno
         : `${r.table}: la base de datos aún no tiene las columnas de la migración pendiente (fecha prevista y vínculo entre visitas de las actuaciones); se exportan vacías.`);
     }
   }
-  const { datasets, issues } = buildDatasets(raw, localIsoDate(now));
+  const statistical = options.mode === 'statistical';
+  const built = buildDatasets(raw, localIsoDate(now));
+  const enriched = enrichAnalysis(built.datasets, raw, localIsoDate(now));
+  const datasets = statistical ? statisticalDatasets(enriched) : enriched;
+  const issues = built.issues;
 
   // Conciliación: cada tabla raw exporta exactamente las filas leídas de la base de datos.
-  const sourceTables: ManifestTable[] = results.map((r) => ({ table: r.table, db_count: r.dbCount, exported_rows: r.rows.length, pages: r.pages, ok: r.rows.length === r.dbCount }));
+  const sourceTables: ManifestTable[] = results.map((r) => ({ table: r.table, db_count: r.dbCount, read_rows: r.rows.length, exported_rows: statistical ? 0 : r.rows.length, pages: r.pages, ok: r.rows.length === r.dbCount }));
   if (sourceTables.some((t) => !t.ok)) throw new ExportIntegrityError('Recuento de filas distinto del de la base de datos.');
 
   const serialized = datasets.map((d) => serializeDataset(d, options.dialect));
@@ -337,10 +347,15 @@ export async function buildExportBundle(raw: RawData, results: TableResult<unkno
       rowsByPath.set(`${s.dataset.folder}/${spssCsvName}`, escaped.length);
       spssFormats = s.dataset.columns.map((col, i) => spssFormatFor(col, s.dataset.rows.map((r) => r[col.name]), escaped.map((row) => row[i] ?? '')));
     }
-    entries.push({ path: `${s.dataset.folder}/${s.dataset.id}.sps`, data: withBom(buildSpsSyntax(s.dataset, spssCsvName, spssFormats, options.dialect, hasNewlines)) });
+    const importSyntax = buildSpsSyntax(s.dataset, spssCsvName, spssFormats, options.dialect, hasNewlines);
+    entries.push({ path: `${s.dataset.folder}/${s.dataset.id}.sps`, data: withBom(importSyntax) });
+    if (s.dataset.id === 'wide_pacientes') for (const script of analysisSyntax(s.dataset, importSyntax)) {
+      entries.push({ path: `analisis/${script.name}.sps`, data: withBom(script.syntax) });
+    }
   }
 
   const dictionary = dictionaryRows(serialized);
+  if (statistical) for (const row of dictionary) row.valores_perdidos = 'Celda vacía = no registrado, no aplicable o código no admitido (ver aplicabilidad). No se imputa.';
   const dictCells = dictionary.map((r) => DICTIONARY_COLUMNS.map((c) => (r[c.name] as string | null) ?? null));
   const dictText = writeCsv(DICTIONARY_COLUMNS.map((c) => c.name), dictCells, options.dialect);
   verifyCsvRoundtrip(dictText, DICTIONARY_COLUMNS.map((c) => c.name), dictCells, options.dialect, 'diccionario_variables.csv');
@@ -350,9 +365,11 @@ export async function buildExportBundle(raw: RawData, results: TableResult<unkno
   const centers = [...new Set(raw.centers.map((r) => String(r.code)))].sort();
   const manifest: ExportManifest = {
     format_version: EXPORT_FORMAT_VERSION,
+    export_mode: statistical ? 'statistical' : 'full',
+    observed_versions: observedVersions(raw),
     export_id: randomId(),
     generated_at: now.toISOString(),
-    generated_by_user_id: options.userId,
+    generated_by_user_id: statistical ? null : options.userId,
     app_version: options.appVersion,
     questionnaire_scoring_version: QUESTIONNAIRE_SCORING_VERSION,
     stratification_scoring_version: STRATIFICATION_SCORING_VERSION,
@@ -373,8 +390,8 @@ export async function buildExportBundle(raw: RawData, results: TableResult<unkno
     source_tables: sourceTables,
     datasets: datasets.map((d) => ({ id: d.id, folder: d.folder, title: d.title, grain: d.grain, rows: d.rows.length, columns: d.columns.length })),
     files: [],
-    excluded_columns: EXCLUDED_COLUMNS,
-    integrity: { errors: issues.filter((i) => i.gravedad === 'error').length, to_review: issues.filter((i) => i.gravedad === 'revisar').length, detail_file: 'analisis/incidencias_integridad.csv' },
+    excluded_columns: statistical ? [...EXCLUDED_COLUMNS, { table: '(modo estadístico)', columns: 'raw/*, UUID, fechas clínicas, textos abiertos, JSON y diferencias brutas', reason: 'Minimización; se conservan puntuaciones, códigos y pares válidos.' }] : EXCLUDED_COLUMNS,
+    integrity: { errors: issues.filter((i) => i.gravedad === 'error').length, to_review: issues.filter((i) => i.gravedad === 'revisar').length, detail_file: statistical ? null : 'analisis/incidencias_integridad.csv' },
     verification: { csv_roundtrip: 'ok', zip_crc: 'ok', source_counts: 'ok' },
     warnings,
     missing_values: MISSING_CODE_NOTE,
@@ -383,6 +400,8 @@ export async function buildExportBundle(raw: RawData, results: TableResult<unkno
   const manifestRows: string[][] = [
     ['clave', 'valor'],
     ['format_version', manifest.format_version],
+    ['export_mode', manifest.export_mode],
+    ['observed_versions', JSON.stringify(manifest.observed_versions)],
     ['export_id', manifest.export_id],
     ['generated_at', manifest.generated_at],
     ['app_version', manifest.app_version],
@@ -396,13 +415,14 @@ export async function buildExportBundle(raw: RawData, results: TableResult<unkno
     ['visitas', String(manifest.scope.visits)],
     ['incidencias_error', String(manifest.integrity.errors)],
     ['incidencias_revisar', String(manifest.integrity.to_review)],
-    ...sourceTables.map((t) => [`tabla:${t.table}`, `BD ${t.db_count} · exportadas ${t.exported_rows}`]),
+    ...sourceTables.map((t) => [`tabla:${t.table}`, `BD ${t.db_count} · ${statistical ? 'leídas y conciliadas (no exportadas en raw)' : 'exportadas ' + t.exported_rows}`]),
     ['valores_perdidos', MISSING_CODE_NOTE],
   ];
-  entries.push({ path: 'coamo_export.xlsx', data: buildWorkbook(serialized, dictionary, manifestRows, warnings) });
+  entries.push({ path: 'coamo_export.xlsx', data: buildWorkbook(serialized, dictionary, manifestRows, warnings, statistical) });
 
   const json = {
     format_version: EXPORT_FORMAT_VERSION,
+    export_mode: manifest.export_mode,
     export_id: manifest.export_id,
     generated_at: manifest.generated_at,
     datasets: Object.fromEntries(datasets.map((d) => [d.id, { folder: d.folder, title: d.title, columns: d.columns.map((c) => c.name), rows: d.rows }])),
@@ -426,7 +446,7 @@ export async function buildExportBundle(raw: RawData, results: TableResult<unkno
     if (!entry || (await sha256Hex(entry.data)) !== file.sha256) throw new ExportIntegrityError(`Verificación del ZIP fallida en ${file.path}.`);
   }
 
-  return { fileName: `coamo_export_${stamp(now)}.zip`, zip, manifest };
+  return { fileName: `coamo_${statistical ? 'estadistica' : 'export'}_${stamp(now)}.zip`, zip, manifest };
 }
 
 export async function runResearchExport(source: DataSource, options: ExportOptions, onProgress?: (step: string) => void): Promise<ExportBundle> {

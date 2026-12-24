@@ -504,3 +504,48 @@ describe('Exportación completa (fase 8.3): reimportación, relaciones y ausenci
     expect(rows.every((r) => pending.every((c) => r[header.indexOf(c)] === ''))).toBe(true);
   });
 });
+
+describe('Exportación estadística COAMO 1.1', () => {
+  it('solo permite comparaciones con elegibilidad, temporalidad, puntuación y versión verificadas', async () => {
+    const { eligibility, pairIndicators } = await import('../src/services/researchExport/statistical');
+    const inclusion = { inc_age_18:true, inc_diagnosis:true, inc_written_consent:true, inc_no_limiting_condition:true,
+      inc_hospital_pharmacy_followup:true, exc_unable_without_support:false, exc_unable_visits:false, exc_interfering_trial:false, consent_date:'2026-01-01' };
+    const patient = { age_at_inclusion:30, sex:'male', diagnosis:'HA', status:'included' };
+    expect(eligibility(patient, inclusion).cohorte_analitica).toBe(true);
+    expect(eligibility({...patient, age_at_inclusion:17}, inclusion).elegibilidad_estado).toBe('no_cumple');
+    expect(eligibility(patient, {...inclusion, exc_unable_visits:null}).elegibilidad_estado).toBe('indeterminada');
+    const visits = [{visit_type:'baseline',status:'completed'}, {visit_type:'final',status:'completed'}];
+    const row = {...eligibility(patient, inclusion), estado_v0:'completed', estado_vf:'completed', fecha_v0:'2026-01-01', fecha_vf:'2027-01-01',
+      final_in_window:true, iexpac_estado_v0:'completed', iexpac_estado_vf:'completed', iexpac_global_v0:4, iexpac_global_vf:7,
+      iexpac_version_v0:'IEXPAC-COAMO-2026-10-14', iexpac_version_vf:'IEXPAC-COAMO-2026-10-14', iexpac_version_calculo_v0:'coamo-q-1', iexpac_version_calculo_vf:'coamo-q-1'};
+    const check = (r: Record<string,unknown>) => pairIndicators(r,visits,'2027-02-01');
+    expect(check(row).delta_iexpac_valido).toBe(3);
+    for (const change of [{final_in_window:false}, {final_in_window:null}, {iexpac_version_vf:'otra'}, {iexpac_version_vf:null}, {iexpac_global_vf:11}, {cohorte_analitica:false}, {estado_vf:'scheduled'}]) {
+      expect(check({...row,...change}).par_iexpac_valido).toBe(false);
+      expect(check({...row,...change}).delta_iexpac_valido).toBeNull();
+    }
+  });
+  it('ZIP estadístico minimizado: no raw, UUID, fechas clínicas, comentarios ni diferencias brutas', async () => {
+    const data = syntheticData({patients:12});
+    const bundle = await runResearchExport(memorySource(data), {...options(), mode:'statistical', userId:'test-professional-id'});
+    const files = new Map(readZip(bundle.zip).map(e => [e.path, e.data]));
+    expect(bundle.manifest.export_mode).toBe('statistical');
+    expect(bundle.manifest.generated_by_user_id).toBeNull();
+    expect(bundle.manifest.observed_versions.stratifications.length).toBeGreaterThan(0);
+    expect([...files.keys()].some(path => path.startsWith('raw/'))).toBe(false);
+    const json = JSON.parse(new TextDecoder().decode(files.get('coamo_export.json')!));
+    const wide = json.datasets.wide_pacientes;
+    expect(wide.columns).toEqual(expect.arrayContaining(['elegibilidad_estado','par_iexpac_valido','delta_iexpac_valido','iexpac_version_v0','cmo_version_v0']));
+    expect(wide.columns.some((c:string) => /comentarios|fecha|consent_date|hemostatic_agent|_cambio_vf_v0/.test(c))).toBe(false);
+    expect(json.datasets.long_visitas.columns).not.toContain('visit_id');
+    expect(json.datasets.cuestionarios_items.columns).not.toContain('valor_original');
+    expect(json.datasets.cuestionarios_items.columns).toContain('visita_numero');
+    for (const name of ['analisis_descriptivo','analisis_datos_perdidos','analisis_basal_final']) expect(files.has('analisis/'+name+'.sps')).toBe(true);
+    const dir = process.env.EXPORT_FIXTURE_DIR;
+    if (dir) for (const [path, content] of files) {
+      const target = join(dir,'statistical',path);
+      mkdirSync(join(target,'..'), {recursive:true});
+      writeFileSync(target,content);
+    }
+  });
+});
